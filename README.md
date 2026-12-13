@@ -1,6 +1,6 @@
 # TradePulse — Real-Time Algorithmic & Institutional Trading Engine
 
-![Java 21 runtime](https://img.shields.io/badge/Java-21%20runtime-ED8B00?logo=openjdk&logoColor=white)
+![Java 25 runtime](https://img.shields.io/badge/Java-25%20runtime-ED8B00?logo=openjdk&logoColor=white)
 ![Spring Boot 4.1.2](https://img.shields.io/badge/Spring%20Boot-4.1.2-6DB33F?logo=springboot&logoColor=white)
 ![MongoDB 7](https://img.shields.io/badge/MongoDB-7-47A248?logo=mongodb&logoColor=white)
 ![STOMP WebSockets](https://img.shields.io/badge/Realtime-STOMP%20WebSockets-5B6ABF)
@@ -9,7 +9,7 @@
 
 TradePulse is a demo trading platform built around real-time market streams, guarded order execution, portfolio tracking, and an interactive browser trading terminal. It combines Spring MVC REST APIs, MongoDB persistence, stateless JWT authentication, a tick-driven matching engine, STOMP over SockJS, and Lightweight Charts.
 
-> **Version note:** The repository's `pom.xml` currently targets Java 17 source compatibility and declares Spring Boot 4.1.2. The Docker images use Java 21 as requested; running this application on Java 21 does not change its configured Java source target. The Spring Boot badge reflects the checked-in Maven parent rather than the originally proposed Boot 3 baseline.
+> **Version note:** The repository's `pom.xml` targets Java 25 and declares Spring Boot 4.1.2. The Docker images use Java 25 for both the build and runtime.
 
 ## Architecture & system design
 
@@ -86,7 +86,7 @@ Connect through the SockJS endpoint `/ws-market`. Send `Authorization: Bearer <t
 
 ### Prerequisites
 
-- Java 21 (the project compiles to its configured Java 17 source target)
+- Java 25 (the project compiles and runs on Java 25)
 - MongoDB 7 listening on `localhost:27017`, or Docker with Compose
 - Git
 - A base64-encoded JWT HMAC key containing at least 32 bytes
