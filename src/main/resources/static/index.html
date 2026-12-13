@@ -3,11 +3,18 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#f8fafc">
+    <meta name="theme-color" content="#ffffff">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" href="/icons/tradepulse.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/icons/tradepulse-192.png">
     <title>TradePulse | Markets</title>
     <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+    <script src="/pwa.js" defer></script>
     <style>
         :root {
             color-scheme: light;
@@ -489,53 +496,144 @@
             .holding-metric { padding: 11px 13px; }
         }
     </style>
+    <link rel="stylesheet" href="/tradepulse.css">
 </head>
 <body>
 <header class="topbar">
     <a class="brand" href="#" aria-label="TradePulse home">
-        <span class="brand-mark">T</span>
+        <span class="brand-mark" aria-hidden="true">T</span>
         <span class="brand-name">TradePulse</span>
-        <span class="live-badge"><span id="marketLiveDot" class="live-dot"></span><span id="marketLiveText">Live market</span></span>
     </a>
-
-    <div class="indices" aria-label="Market indices">
-        <div class="index-item">
-            <span class="index-name">NIFTY 50</span>
-            <span class="index-value">24,180.50</span>
-            <span class="index-change">+0.45%</span>
-        </div>
-        <div class="index-item">
-            <span class="index-name">SENSEX</span>
-            <span class="index-value">79,420.10</span>
-            <span class="index-change">+0.38%</span>
-        </div>
-        <div class="index-aapl">
-            <span class="index-name">AAPL</span>
-            <span id="headerAaplPrice" class="index-value">—</span>
-            <span id="headerAaplChange" class="index-change">Live</span>
-        </div>
-        <span id="marketProviderBadge" class="provider-badge simulated"
-              title="Market data source">SIMULATED</span>
+    <nav class="primary-nav" aria-label="Markets">
+        <button class="primary-tab active" type="button" data-category="ALL">Stocks</button>
+        <button class="primary-tab" type="button" data-category="CRYPTO">Crypto</button>
+        <button class="primary-tab" type="button" data-screen="portfolio">Portfolio</button>
+    </nav>
+    <div class="global-search-wrap">
+        <span class="global-search-icon" aria-hidden="true">⌕</span>
+        <input id="globalSearch" class="global-search" type="search" autocomplete="off"
+               placeholder="Search stocks, crypto…" aria-label="Search instruments">
+        <kbd class="search-shortcut">Ctrl K</kbd>
+        <div id="searchResults" class="search-results" role="listbox" hidden></div>
     </div>
-
-    <div class="header-spacer"></div>
-    <div class="wallet-chip" title="Available INR cash">
-        <span class="wallet-label">Available cash</span>
-        <span id="walletAvailable" class="wallet-amount">Loading…</span>
-    </div>
-    <div id="profileControl" class="profile-control" hidden>
-        <div id="profileInitial" class="profile" aria-hidden="true">TP</div>
-        <span id="profileName" class="profile-name"></span>
-        <button id="logoutButton" class="logout-button" type="button">Logout</button>
+    <details class="indicator-menu">
+        <summary>Indicators</summary>
+        <label><input id="smaToggle" type="checkbox"> SMA (20)</label>
+        <label><input id="emaToggle" type="checkbox"> EMA (50)</label>
+    </details>
+    <div class="header-actions">
+        <button id="notificationButton" class="icon-button notification-button" type="button"
+                aria-label="View order notifications" title="Order notifications">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
+            <span id="notificationCount" class="notification-count" hidden>0</span>
+        </button>
+        <div class="wallet-chip" title="Available paper-trading cash">
+            <span class="wallet-label">Paper balance</span>
+            <span id="walletAvailable" class="wallet-amount">Loading…</span>
+        </div>
+        <details id="profileMenu" class="profile-menu" hidden>
+            <summary aria-label="Open account menu">
+                <div id="profileControl" class="profile-control" hidden>
+                    <div id="profileInitial" class="profile" aria-hidden="true">TP</div>
+                    <span id="profileName" class="profile-name"></span>
+                </div>
+            </summary>
+            <div class="profile-dropdown">
+                <div class="profile-identity">
+                    <strong id="menuProfileName">Trader</strong>
+                    <span id="profileEmail">Account</span>
+                </div>
+                <div class="dropdown-balance">
+                    <span>Available paper balance</span>
+                    <strong id="dropdownWallet">—</strong>
+                    <button id="addFundsButton" class="add-funds-button" type="button">＋ Add virtual funds</button>
+                </div>
+                <button class="profile-link" type="button" data-screen="orders">All orders</button>
+                <button class="profile-link" type="button" data-screen="analytics">Portfolio reports &amp; analytics</button>
+                <button class="profile-link" type="button" data-screen="leaderboard">Trader leaderboard</button>
+                <button id="switchAccountButton" class="profile-link" type="button">Sign in / switch account</button>
+                <button id="themeToggle" class="profile-link" type="button">Switch to dark theme</button>
+                <button id="resetAccountButton" class="profile-link danger-link" type="button">Reset account</button>
+                <button id="logoutButton" class="profile-link logout-link" type="button">Sign out</button>
+            </div>
+        </details>
     </div>
 </header>
 
+<nav class="subnav" aria-label="Portfolio views">
+    <div class="subnav-links">
+        <button class="subnav-link active" type="button" data-screen="explore">Explore</button>
+        <button class="subnav-link" type="button" data-screen="holdings">Holdings</button>
+        <button class="subnav-link" type="button" data-screen="positions">Positions</button>
+        <button class="subnav-link" type="button" data-screen="orders">Orders</button>
+        <button class="subnav-link" type="button" data-screen="watchlist">Watchlist</button>
+        <button class="subnav-link" type="button" data-screen="leaderboard">Leaderboard</button>
+        <button class="subnav-link" type="button" data-screen="analytics">Analytics</button>
+    </div>
+    <button id="terminalToggle" class="terminal-toggle" type="button" aria-pressed="false">
+        <span aria-hidden="true">▦</span> Terminal
+    </button>
+</nav>
+<section class="market-strip" aria-label="Market ticker">
+    <div class="ticker-status"><span id="marketLiveDot" class="live-dot"></span><span id="marketLiveText">Connecting</span></div>
+    <div class="indices">
+        <div class="index-item"><span class="index-name">NIFTY 50</span><span class="index-value">—</span><span class="index-change">Feed unavailable</span></div>
+        <div class="index-item"><span class="index-name">SENSEX</span><span class="index-value">—</span><span class="index-change">Feed unavailable</span></div>
+        <div class="index-item"><span class="index-name">BANKNIFTY</span><span class="index-value">—</span><span class="index-change">Feed unavailable</span></div>
+        <div class="index-item"><span class="index-name">BTC/USDT</span><span id="tickerBtcPrice" class="index-value">—</span><span id="tickerBtcChange" class="index-change">—</span></div>
+        <div class="index-item"><span class="index-name">ETH/USDT</span><span id="tickerEthPrice" class="index-value">—</span><span id="tickerEthChange" class="index-change">—</span></div>
+    </div>
+    <span id="marketProviderBadge" class="provider-badge simulated" title="Market data source">SIMULATED</span>
+</section>
+
 <main class="app-shell">
+    <section id="explore" class="explore-dashboard" aria-labelledby="exploreTitle">
+        <div class="dashboard-main">
+            <div class="section-heading">
+                <div>
+                    <span class="eyebrow">YOUR MARKET, YOUR MOVE</span>
+                    <h1 id="exploreTitle">Explore markets</h1>
+                    <p>Follow the assets supported by your TradePulse paper-trading feed.</p>
+                </div>
+                <span class="market-session"><span class="live-dot"></span> Market feed <strong id="dashboardFeedState">Connecting</strong></span>
+            </div>
+            <div class="section-title-row">
+                <div><h2>Most traded on TradePulse</h2><span>Live quotes · Paper trading</span></div>
+                <button class="text-action" type="button" data-screen="watchlist">View watchlist <span aria-hidden="true">→</span></button>
+            </div>
+            <div id="marketCards" class="market-card-grid" aria-live="polite"></div>
+            <div class="movers-section">
+                <div class="section-title-row">
+                    <div><h2>Market movers</h2><span>Based on the current session feed</span></div>
+                </div>
+                <div class="movers-grid">
+                    <div class="mover-card"><div class="mover-heading"><span>Top gainers</span><span class="mover-indicator positive">↗</span></div><div id="topGainers" class="mover-list"></div></div>
+                    <div class="mover-card"><div class="mover-heading"><span>Top losers</span><span class="mover-indicator negative">↘</span></div><div id="topLosers" class="mover-list"></div></div>
+                </div>
+            </div>
+        </div>
+        <aside class="dashboard-side">
+            <section id="portfolioSummary" class="portfolio-card">
+                <div class="portfolio-card-head"><div><span class="eyebrow">PAPER PORTFOLIO</span><h2>Your investments</h2></div><span class="portfolio-mark" aria-hidden="true">↗</span></div>
+                <div class="portfolio-value-label">Current value</div>
+                <strong id="dashboardPortfolioValue" class="portfolio-value">₹0.00</strong>
+                <div class="portfolio-return"><span>1D returns</span><strong id="dashboardDayReturn" class="positive">₹0.00 (0.00%)</strong></div>
+                <div class="portfolio-return"><span>Total returns</span><strong id="dashboardTotalReturn" class="positive">₹0.00 (0.00%)</strong></div>
+                <div class="portfolio-return"><span>Invested capital</span><strong id="dashboardInvested">₹0.00</strong></div>
+                <button class="portfolio-button" type="button" data-screen="holdings">View portfolio <span aria-hidden="true">→</span></button>
+            </section>
+            <section class="quick-watch-card">
+                <div class="quick-watch-head"><div><h2>Quick watchlist</h2><span>Your market shortlist</span></div><button class="icon-button" type="button" data-screen="watchlist" aria-label="Open full watchlist">→</button></div>
+                <div id="quickWatchlist" class="quick-watch-list"></div>
+            </section>
+            <p class="market-data-disclaimer">Market data may be simulated. Index quotes are informational and cannot be traded.</p>
+        </aside>
+    </section>
     <section class="market-layout" aria-label="Trading terminal">
-        <aside class="panel watchlist">
+        <aside id="watchlist" class="panel watchlist">
             <div class="watchlist-head">
                 <h2 class="panel-title">Watchlist</h2>
-                <span id="watchlistCount" class="watchlist-count">9 instruments</span>
+                <span id="watchlistCount" class="watchlist-count">18 instruments</span>
             </div>
             <div class="watchlist-tools">
                 <div class="watch-search-wrap">
@@ -556,6 +654,8 @@
                     <div class="instrument-title">
                         <span id="instrumentSymbol" class="instrument-symbol">AAPL</span>
                         <span id="instrumentExchange" class="exchange-tag">NASDAQ</span>
+                        <button id="watchlistToggle" class="watchlist-toggle" type="button"
+                                aria-pressed="true" title="Remove from your watchlist">★</button>
                     </div>
                     <div id="instrumentName" class="instrument-name">Apple Inc.</div>
                     <div id="chartHoverHud" class="chart-hover-hud" aria-live="polite">
@@ -563,6 +663,7 @@
                         <span>L: <strong>—</strong></span><span>C: <strong>—</strong></span>
                         <span>Vol: <strong>—</strong></span>
                     </div>
+                    <div id="chartHoverTime" class="chart-hover-time">Move over chart for details</div>
                 </div>
                 <div class="market-price-wrap">
                     <div id="marketPrice" class="market-price">Connecting…</div>
@@ -574,20 +675,41 @@
                 <span class="summary-item">Day low<strong id="dayLow">—</strong></span>
                 <span class="summary-item">Market<strong id="quoteSource">Live feed</strong></span>
             </div>
-            <div id="chart"></div>
+            <div class="terminal-toolbar" aria-label="Terminal controls">
+                <span class="terminal-symbol"><strong id="terminalSymbol">AAPL</strong><small>Live market</small></span>
+                <div class="terminal-intervals" aria-label="Terminal timeframe">
+                <button class="terminal-interval active" type="button" data-timeframe="1m" aria-pressed="true">1m</button>
+                <button class="terminal-interval" type="button" data-timeframe="5m" aria-pressed="false">5m</button>
+                    <button class="terminal-interval" type="button" disabled title="Only 1m candles are available from the current API">15m</button>
+                    <button class="terminal-interval" type="button" disabled title="Only 1m candles are available from the current API">1H</button>
+                <button class="terminal-interval" type="button" data-timeframe="1D" aria-pressed="false">1D</button>
+                </div>
+                <div class="terminal-ohlcv" aria-label="Live candle values">
+                    <span>O <strong id="terminalOpen">—</strong></span>
+                    <span>H <strong id="terminalHigh">—</strong></span>
+                    <span>L <strong id="terminalLow">—</strong></span>
+                    <span>C <strong id="terminalClose">—</strong></span>
+                    <span>Vol <strong id="terminalVolume">—</strong></span>
+                </div>
+                <div class="terminal-actions">
+                    <button class="terminal-sell" type="button" data-order-side="SELL">Sell</button>
+                    <button class="terminal-buy" type="button" data-order-side="BUY">Buy</button>
+                </div>
+            </div>
+            <div class="chart-canvas-wrap">
+                <div id="chart"></div>
+                <div class="chart-overlay-actions">
+                    <button class="terminal-sell" type="button" data-order-side="SELL">Sell</button>
+                    <button class="terminal-buy" type="button" data-order-side="BUY">Buy</button>
+                </div>
+            </div>
             <div class="chart-toolbar">
                 <span id="chartPeriodLabel" class="chart-label">AAPL · Intraday</span>
                 <div class="chart-controls">
                     <div class="timeframes" aria-label="Chart timeframe">
-                        <button class="timeframe active" type="button" data-timeframe="1D">1D</button>
-                        <button class="timeframe" type="button" data-timeframe="1W">1W</button>
-                        <button class="timeframe" type="button" data-timeframe="1M">1M</button>
-                        <button class="timeframe" type="button" data-timeframe="3M">3M</button>
-                        <button class="timeframe" type="button" data-timeframe="6M">6M</button>
-                        <button class="timeframe" type="button" data-timeframe="1Y">1Y</button>
-                        <button class="timeframe" type="button" data-timeframe="3Y">3Y</button>
-                        <button class="timeframe" type="button" data-timeframe="5Y">5Y</button>
-                        <button class="timeframe" type="button" data-timeframe="All">All</button>
+                        <button class="timeframe active" type="button" data-timeframe="1m">1m</button>
+                        <button class="timeframe" type="button" data-timeframe="5m">5m</button>
+                        <button class="timeframe" type="button" data-timeframe="1D">1D</button>
                     </div>
                     <div class="chart-type-toggle" role="group" aria-label="Chart type">
                         <button id="lineChartButton" class="chart-type-button active" type="button" aria-pressed="true">Line</button>
@@ -599,11 +721,30 @@
         </section>
 
         <div class="right-column">
+        <nav class="terminal-dock-tabs" aria-label="Terminal sidebar shortcuts">
+            <button type="button" data-dock-action="orders">Orders</button>
+            <button type="button" data-dock-action="watchlist">Watchlist</button>
+            <button type="button" data-dock-action="depth">Depth</button>
+            <button type="button" data-dock-action="holdings">Holdings</button>
+            <button type="button" data-dock-action="balance">Balance</button>
+        </nav>
+        <section id="terminalDockContent" class="terminal-dock-content" hidden></section>
         <aside class="panel order-pad">
             <div class="pad-top">
                 <h2 class="pad-title">Place order</h2>
                 <span class="market-tag">NSE · DEMO</span>
             </div>
+
+            <details id="protectionOptions" class="protection-options">
+                <summary>GTT / Stop-Loss &amp; Target</summary>
+                <p>Attach exit triggers to this BUY position.</p>
+                <label class="field-label" for="stopLossPrice">Stop-loss price</label>
+                <input id="stopLossPrice" class="field" type="number" min="0.01" step="0.01"
+                       inputmode="decimal" placeholder="Optional">
+                <label class="field-label" for="targetPrice">Target price</label>
+                <input id="targetPrice" class="field" type="number" min="0.01" step="0.01"
+                       inputmode="decimal" placeholder="Optional">
+            </details>
 
             <div class="segmented side-toggle" role="group" aria-label="Order side">
                 <button id="buyTab" class="segment-btn selected buy" type="button" data-side="BUY">BUY</button>
@@ -638,9 +779,10 @@
                 <input id="orderQuantity" class="field" type="number" min="1" step="1" required
                        inputmode="numeric" placeholder="0">
                 <div class="quick-qty" aria-label="Quick quantity">
-                    <button class="quick-chip" type="button" data-add="1">+1</button>
-                    <button class="quick-chip" type="button" data-add="5">+5</button>
-                    <button class="quick-chip" type="button" data-add="10">+10</button>
+                    <button class="quick-chip" type="button" data-quantity="10">10</button>
+                    <button class="quick-chip" type="button" data-quantity="25">25</button>
+                    <button class="quick-chip" type="button" data-quantity="50">50</button>
+                    <button class="quick-chip" type="button" data-quantity="100">100</button>
                     <button id="maxQuantity" class="quick-chip" type="button">Max</button>
                 </div>
 
@@ -656,7 +798,7 @@
             </form>
             <p class="risk-note">Demo trading only. Open sell orders reserve shares until execution. Delivery / Intraday are display labels.</p>
         </aside>
-        <aside class="panel depth-panel" aria-label="Market depth">
+        <aside id="depthPanel" class="panel depth-panel" aria-label="Market depth">
             <div class="depth-heading">
                 <h2 class="depth-title">Market Depth <span class="depth-symbol">(L2)</span></h2>
                 <span id="depthSymbol" class="depth-symbol">AAPL</span>
@@ -687,11 +829,11 @@
         </div>
     </section>
 
-    <section class="panel activity-panel" aria-label="Orders and holdings">
+    <section id="activityPanel" class="panel activity-panel" aria-label="Orders and holdings">
         <div class="activity-top">
             <div class="activity-tabs" role="tablist" aria-label="Order activity">
-                <button class="activity-tab active" type="button" role="tab" aria-selected="true" data-view="open">Open Orders</button>
-                <button class="activity-tab" type="button" role="tab" aria-selected="false" data-view="history">Order History</button>
+                <button class="activity-tab active" type="button" role="tab" aria-selected="true" data-view="open">Open orders</button>
+                <button class="activity-tab" type="button" role="tab" aria-selected="false" data-view="history">All orders</button>
                 <button class="activity-tab" type="button" role="tab" aria-selected="false" data-view="holdings">Holdings</button>
             </div>
             <span id="activityMeta" class="activity-meta">Recent orders · Refreshes live</span>
@@ -727,7 +869,45 @@
             </table>
         </div>
     </section>
+    <section id="leaderboardView" class="panel analytics-view" hidden aria-labelledby="leaderboardTitle">
+        <div class="analytics-heading">
+            <div><span class="eyebrow">TRADE WITH THE COMMUNITY</span><h2 id="leaderboardTitle">Trader leaderboard</h2></div>
+            <span>Ranked by portfolio return</span>
+        </div>
+        <div class="table-wrap">
+            <table class="orders-table">
+                <thead><tr><th>Rank</th><th>Trader</th><th>Return</th><th>Realized P&amp;L</th>
+                    <th>Unrealized P&amp;L</th><th>Trades</th><th>Win rate</th></tr></thead>
+                <tbody id="leaderboardBody"><tr><td class="empty-cell" colspan="7">Loading leaderboard…</td></tr></tbody>
+            </table>
+        </div>
+    </section>
+    <section id="analyticsView" class="panel analytics-view" hidden aria-labelledby="analyticsTitle">
+        <div class="analytics-heading">
+            <div><span class="eyebrow">YOUR PERFORMANCE</span><h2 id="analyticsTitle">Portfolio analytics</h2></div>
+            <span>Updated from your executed trades and live holdings</span>
+        </div>
+        <div class="analytics-metrics">
+            <article><span>Portfolio return</span><strong id="analyticsReturn">—</strong></article>
+            <article><span>Win rate</span><strong id="analyticsWinRate">—</strong></article>
+            <article><span>Realized P&amp;L</span><strong id="analyticsRealized">—</strong></article>
+            <article><span>Unrealized P&amp;L</span><strong id="analyticsUnrealized">—</strong></article>
+            <article><span>Executed trades</span><strong id="analyticsTrades">—</strong></article>
+        </div>
+        <div class="allocation-section">
+            <div><h3>Portfolio allocation</h3><div id="allocationChart" class="allocation-chart" role="img" aria-label="Portfolio allocation"></div></div>
+            <div id="allocationLegend" class="allocation-legend"></div>
+        </div>
+    </section>
 </main>
+<nav class="mobile-nav" aria-label="Main navigation">
+    <button class="mobile-nav-item active" type="button" data-screen="explore"><span aria-hidden="true">⌂</span>Explore</button>
+    <button class="mobile-nav-item" type="button" data-screen="holdings"><span aria-hidden="true">◫</span>Holdings</button>
+    <button class="mobile-nav-item" type="button" data-screen="orders"><span aria-hidden="true">≡</span>Orders</button>
+    <button class="mobile-nav-item" type="button" data-screen="watchlist"><span aria-hidden="true">☆</span>Watchlist</button>
+    <button class="mobile-nav-item" type="button" data-screen="leaderboard"><span aria-hidden="true">♙</span>Ranks</button>
+    <button class="mobile-nav-item" type="button" data-screen="terminal"><span aria-hidden="true">▦</span>Trade</button>
+</nav>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div id="authOverlay" class="auth-overlay" role="dialog" aria-modal="true" aria-labelledby="authTitle" hidden>
     <section class="auth-card">
@@ -800,6 +980,8 @@
                     </div>
                     <p id="authError" class="auth-error" role="alert" aria-live="polite"></p>
                     <button id="authSubmit" class="auth-submit" type="submit">Sign in securely</button>
+                    <button id="guestLoginButton" class="guest-login-button" type="button">Continue as Guest · Demo Mode</button>
+                    <button id="authCancelButton" class="auth-cancel-button" type="button" hidden>Back to current account</button>
                     <p id="authFundingNote" class="auth-funding-note" hidden>Your new account includes a private virtual INR wallet funded with ₹1,00,000.</p>
                 </form>
                 <p class="auth-security-note">
@@ -828,7 +1010,16 @@
             GOOGL: { name: 'Alphabet Inc.', category: 'STOCKS', exchange: 'NASDAQ', price: 175, reference: 175, change: 0, live: true },
             'BINANCE:BTCUSDT': { name: 'Bitcoin / Tether', category: 'CRYPTO', exchange: 'BINANCE', price: 60000, reference: 60000, change: 0, live: true },
             'BINANCE:ETHUSDT': { name: 'Ethereum / Tether', category: 'CRYPTO', exchange: 'BINANCE', price: 3000, reference: 3000, change: 0, live: true },
-            'BINANCE:SOLUSDT': { name: 'Solana / Tether', category: 'CRYPTO', exchange: 'BINANCE', price: 150, reference: 150, change: 0, live: true }
+            'BINANCE:SOLUSDT': { name: 'Solana / Tether', category: 'CRYPTO', exchange: 'BINANCE', price: 150, reference: 150, change: 0, live: true },
+            ZETWERK: { name: 'Zetwerk', category: 'STOCKS', exchange: 'NSE', price: 820, reference: 820, change: 0, live: true },
+            SWIGGY: { name: 'Swiggy', category: 'STOCKS', exchange: 'NSE', price: 410, reference: 410, change: 0, live: true },
+            SUZLON: { name: 'Suzlon Energy', category: 'STOCKS', exchange: 'NSE', price: 58, reference: 58, change: 0, live: true },
+            TATASTEEL: { name: 'Tata Steel', category: 'STOCKS', exchange: 'NSE', price: 158, reference: 158, change: 0, live: true },
+            RELIANCE: { name: 'Reliance Industries', category: 'STOCKS', exchange: 'NSE', price: 1420, reference: 1420, change: 0, live: true },
+            INFY: { name: 'Infosys', category: 'STOCKS', exchange: 'NSE', price: 1760, reference: 1760, change: 0, live: true },
+            NIFTY: { name: 'NIFTY 50', category: 'STOCKS', exchange: 'NSE', price: 24500, reference: 24500, change: 0, live: true },
+            SENSEX: { name: 'SENSEX', category: 'STOCKS', exchange: 'BSE', price: 80500, reference: 80500, change: 0, live: true },
+            BANKNIFTY: { name: 'NIFTY Bank', category: 'STOCKS', exchange: 'NSE', price: 52000, reference: 52000, change: 0, live: true }
         };
         const currencyFormat = new Intl.NumberFormat('en-IN', {
             style: 'currency', currency: 'INR', minimumFractionDigits: 2, maximumFractionDigits: 2
@@ -840,6 +1031,7 @@
         let orderType = 'LIMIT';
         let currentProduct = 'Delivery';
         let activeView = 'open';
+        let selectedTimeframe = '1m';
         let availableBalance = 0;
         let lockedBalance = 0;
         let stompClient;
@@ -855,6 +1047,7 @@
         let activeMarketProvider = null;
         let chartLoadGeneration = 0;
         let chartDataSymbol = 'AAPL';
+        let chartDataTimeframe = '1m';
         let watchlistQuery = '';
         let lastOrders = [];
         let holdings = [];
@@ -863,6 +1056,14 @@
         let isRegisterMode = false;
         let logoutInProgress = false;
         let marketSocket;
+        let assetFilter = 'ALL';
+        let standardChartType = 'LINE';
+        let terminalDockMode = 'depth';
+        let watchlistSymbols = Object.keys(instruments);
+        let alertTopicSubscription;
+        let analyticsRefreshTimeout;
+        let smaEnabled = false;
+        let emaEnabled = false;
 
         const el = id => document.getElementById(id);
         function initializeDepthRows() {
@@ -950,20 +1151,20 @@
         });
         chart.timeScale().applyOptions({ barSpacing: 8, minBarSpacing: 4, rightOffset: 5 });
         const lineSeries = chart.addAreaSeries({
-            lineColor: '#00d09c',
+            lineColor: '#00b386',
             lineWidth: 2,
-            topColor: 'rgba(0, 208, 156, .18)',
-            bottomColor: 'rgba(0, 208, 156, .01)',
-            priceLineColor: '#00d09c',
+            topColor: 'rgba(0, 179, 134, .18)',
+            bottomColor: 'rgba(0, 179, 134, .01)',
+            priceLineColor: '#00b386',
             priceLineWidth: 1,
             visible: true
         });
         const candleSeries = chart.addCandlestickSeries({
-            upColor: '#00d09c',
+            upColor: '#00b386',
             downColor: '#eb5b3c',
-            borderUpColor: '#00d09c',
+            borderUpColor: '#00b386',
             borderDownColor: '#eb5b3c',
-            wickUpColor: '#00d09c',
+            wickUpColor: '#00b386',
             wickDownColor: '#eb5b3c',
             visible: false
         });
@@ -973,11 +1174,41 @@
             lastValueVisible: false,
             priceLineVisible: false
         });
+        const smaSeries = chart.addLineSeries({
+            color: '#2563eb',
+            lineWidth: 2,
+            priceLineVisible: false,
+            lastValueVisible: false,
+            visible: false
+        });
+        const emaSeries = chart.addLineSeries({
+            color: '#f97316',
+            lineWidth: 2,
+            priceLineVisible: false,
+            lastValueVisible: false,
+            visible: false
+        });
         const candleDataByTime = new Map();
         const volumeDataByTime = new Map();
         const providerSessionOpenBySymbol = new Map();
         let latestChartBarTime = null;
         chart.priceScale('').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+
+        function applyChartTheme() {
+            const dark = document.body.classList.contains('dark-theme');
+            chart.applyOptions({
+                layout: {
+                    background: { color: dark ? '#151f29' : '#ffffff' },
+                    textColor: dark ? '#9aa8b4' : '#64748b'
+                },
+                grid: {
+                    vertLines: { color: dark ? '#202d38' : '#f1f5f9' },
+                    horzLines: { color: dark ? '#202d38' : '#f1f5f9' }
+                },
+                rightPriceScale: { borderColor: dark ? '#293743' : '#e2e8f0' },
+                timeScale: { borderColor: dark ? '#293743' : '#e2e8f0' }
+            });
+        }
 
         chart.subscribeCrosshairMove(param => {
             const hud = el('chartHoverHud');
@@ -985,6 +1216,7 @@
                 hud.innerHTML = '<span>O: <strong>—</strong></span><span>H: <strong>—</strong></span>'
                     + '<span>L: <strong>—</strong></span><span>C: <strong>—</strong></span>'
                     + '<span>Vol: <strong>—</strong></span>';
+                el('chartHoverTime').textContent = 'Move over chart for details';
                 return;
             }
             const time = Number(param.time);
@@ -1006,6 +1238,9 @@
                 + '<span>L: <strong>' + formatted(values.low) + '</strong></span>'
                 + '<span>C: <strong>' + formatted(values.close) + '</strong></span>'
                 + '<span>Vol: <strong>' + volumeText + '</strong></span>';
+            el('chartHoverTime').textContent = Number.isFinite(time)
+                ? new Date(time * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+                : '—';
         });
 
         new ResizeObserver(entries => {
@@ -1017,20 +1252,496 @@
             return String(value == null ? '' : value);
         }
 
+        function visibleInstruments() {
+            return Object.entries(instruments).filter(([, instrument]) =>
+                assetFilter === 'ALL' || instrument.category === assetFilter);
+        }
+
+        function renderExploreCards() {
+            const container = el('marketCards');
+            container.replaceChildren();
+            visibleInstruments().forEach(([symbol, instrument]) => {
+                const card = document.createElement('button');
+                card.type = 'button';
+                card.className = 'market-card';
+                card.dataset.symbol = symbol;
+                card.setAttribute('aria-label', 'View ' + symbol + ', ' + instrument.name);
+                card.addEventListener('click', () => selectInstrument(symbol, true));
+
+                const icon = document.createElement('span');
+                icon.className = 'asset-icon';
+                icon.textContent = symbol.replace('BINANCE:', '').slice(0, 2);
+                const identity = document.createElement('span');
+                identity.className = 'asset-info';
+                const name = document.createElement('strong');
+                name.textContent = symbol.replace('BINANCE:', '');
+                const company = document.createElement('span');
+                company.textContent = instrument.name;
+                identity.append(name, company);
+
+                const quote = document.createElement('span');
+                quote.className = 'asset-quote';
+                const price = document.createElement('span');
+                price.className = 'asset-price';
+                price.textContent = currencyFormat.format(instrument.price);
+                const change = document.createElement('span');
+                change.className = 'asset-change ' + (instrument.change >= 0 ? 'positive' : 'negative');
+                change.textContent = (instrument.change >= 0 ? '+' : '') + instrument.change.toFixed(2) + '%';
+                quote.append(price, change);
+                card.append(icon, identity, quote);
+                container.append(card);
+            });
+            renderMarketMovers();
+            renderQuickWatchlist();
+        }
+
+        function updateQuoteDisplays(symbol) {
+            const instrument = instruments[symbol];
+            const card = Array.from(el('marketCards').children)
+                .find(node => node.dataset.symbol === symbol);
+            const watchRow = Array.from(el('watchlistItems').children)
+                .find(node => node.dataset.symbol === symbol);
+            const quickRow = Array.from(el('quickWatchlist').children)
+                .find(node => node.dataset.symbol === symbol);
+            [card, watchRow, quickRow].filter(Boolean).forEach(node => {
+                const price = node.querySelector('.asset-price, .watch-price, .quick-watch-quote strong');
+                const change = node.querySelector('.asset-change, .watch-change, .quick-watch-quote small');
+                if (price) price.textContent = currencyFormat.format(instrument.price);
+                if (change) {
+                    change.textContent = (instrument.change >= 0 ? '+' : '') + instrument.change.toFixed(2) + '%';
+                    change.classList.toggle('positive', instrument.change >= 0);
+                    change.classList.toggle('negative', instrument.change < 0);
+                }
+            });
+            renderMarketMovers();
+        }
+
+        function renderMarketMovers() {
+            const changes = visibleInstruments().filter(([, instrument]) => Math.abs(instrument.change) > 0.0001);
+            const gainers = changes.filter(([, instrument]) => instrument.change > 0)
+                .sort((left, right) => right[1].change - left[1].change).slice(0, 3);
+            const losers = changes.filter(([, instrument]) => instrument.change < 0)
+                .sort((left, right) => left[1].change - right[1].change).slice(0, 3);
+            [['topGainers', gainers], ['topLosers', losers]].forEach(([id, entries]) => {
+                const list = el(id);
+                list.replaceChildren();
+                if (!entries.length) {
+                    const empty = document.createElement('p');
+                    empty.className = 'mover-empty';
+                    empty.textContent = 'Movers appear when the market feed publishes session changes.';
+                    list.append(empty);
+                    return;
+                }
+                entries.forEach(([symbol, instrument]) => {
+                    const row = document.createElement('button');
+                    row.type = 'button';
+                    row.className = 'mover-row';
+                    row.addEventListener('click', () => selectInstrument(symbol, true));
+                    const asset = document.createElement('span');
+                    const assetName = document.createElement('strong');
+                    assetName.textContent = symbol.replace('BINANCE:', '');
+                    const company = document.createElement('span');
+                    company.textContent = instrument.name;
+                    asset.append(assetName, company);
+                    const change = document.createElement('span');
+                    change.className = 'mover-return ' + (instrument.change < 0 ? 'negative' : '');
+                    change.textContent = (instrument.change > 0 ? '+' : '') + instrument.change.toFixed(2) + '%';
+                    row.append(asset, change);
+                    list.append(row);
+                });
+            });
+        }
+
+        function renderQuickWatchlist() {
+            const list = el('quickWatchlist');
+            list.replaceChildren();
+            visibleInstruments().filter(([symbol]) => watchlistSymbols.includes(symbol))
+                .slice(0, 4).forEach(([symbol, instrument]) => {
+                const row = document.createElement('button');
+                row.type = 'button';
+                row.className = 'quick-watch-row';
+                row.dataset.symbol = symbol;
+                row.addEventListener('click', () => selectInstrument(symbol, true));
+                const asset = document.createElement('span');
+                const name = document.createElement('strong');
+                name.textContent = symbol.replace('BINANCE:', '');
+                const company = document.createElement('small');
+                company.textContent = instrument.name;
+                asset.append(name, company);
+                const quote = document.createElement('span');
+                quote.className = 'quick-watch-quote';
+                const price = document.createElement('strong');
+                price.textContent = currencyFormat.format(instrument.price);
+                const change = document.createElement('small');
+                change.className = instrument.change >= 0 ? 'positive' : 'negative';
+                change.textContent = (instrument.change >= 0 ? '+' : '') + instrument.change.toFixed(2) + '%';
+                quote.append(price, change);
+                row.append(asset, quote);
+                list.append(row);
+            });
+        }
+
+        function renderPortfolioSummary() {
+            const totalInvested = holdings.reduce((sum, holding) => sum + Number(holding.totalInvested || 0), 0);
+            let dayReturn = 0;
+            const currentValue = holdings.reduce((sum, holding) => {
+                const instrument = instruments[holding.symbol];
+                const quantity = Number(holding.quantity || 0);
+                const average = Number(holding.averageBuyPrice || 0);
+                const lastPrice = instrument ? instrument.price : average;
+                const reference = instrument ? instrument.reference : average;
+                dayReturn += quantity * (lastPrice - reference);
+                return sum + quantity * lastPrice;
+            }, 0);
+            const realized = lastOrders.reduce((sum, order) => sum
+                + (order.side === 'SELL' && order.status === 'FILLED' ? Number(order.realizedPnl || 0) : 0), 0);
+            const totalReturn = currentValue - totalInvested + realized;
+            const percent = totalInvested > 0 ? totalReturn / totalInvested * 100 : 0;
+            el('dashboardPortfolioValue').textContent = currencyFormat.format(currentValue);
+            el('dashboardInvested').textContent = currencyFormat.format(totalInvested);
+            el('dashboardDayReturn').textContent = (dayReturn > 0 ? '+' : '')
+                + currencyFormat.format(dayReturn) + ' (' + (totalInvested > 0
+                    ? (dayReturn / totalInvested * 100).toFixed(2) : '0.00') + '%)';
+            el('dashboardDayReturn').className = dayReturn >= 0 ? 'positive' : 'negative';
+            el('dashboardTotalReturn').textContent = (totalReturn > 0 ? '+' : '')
+                + currencyFormat.format(totalReturn) + ' (' + (percent > 0 ? '+' : '') + percent.toFixed(2) + '%)';
+            el('dashboardTotalReturn').className = totalReturn >= 0 ? 'positive' : 'negative';
+        }
+
+        function renderNotificationCount() {
+            const count = lastOrders.filter(order => order.status === 'PENDING').length;
+            const badge = el('notificationCount');
+            badge.textContent = count > 9 ? '9+' : String(count);
+            badge.hidden = count === 0;
+        }
+
+        function renderSearchResults(query) {
+            const results = el('searchResults');
+            results.replaceChildren();
+            const normalized = query.trim().toLocaleLowerCase();
+            if (!normalized) {
+                results.hidden = true;
+                return;
+            }
+            const matches = Object.entries(instruments).filter(([symbol, instrument]) =>
+                symbol.toLocaleLowerCase().includes(normalized)
+                || symbol.replace('BINANCE:', '').toLocaleLowerCase().includes(normalized)
+                || instrument.name.toLocaleLowerCase().includes(normalized)
+                || instrument.category.toLocaleLowerCase().includes(normalized)).slice(0, 7);
+            if (!matches.length) {
+                const empty = document.createElement('p');
+                empty.className = 'mover-empty';
+                empty.textContent = 'No matching instruments in the connected market feed.';
+                results.append(empty);
+            } else {
+                matches.forEach(([symbol, instrument]) => {
+                    const option = document.createElement('button');
+                    option.type = 'button';
+                    option.className = 'search-result';
+                    option.setAttribute('role', 'option');
+                    option.addEventListener('click', () => {
+                        el('globalSearch').value = '';
+                        results.hidden = true;
+                        selectInstrument(symbol, true);
+                    });
+                    const icon = document.createElement('span');
+                    icon.className = 'search-result-icon';
+                    icon.textContent = symbol.replace('BINANCE:', '').slice(0, 2);
+                    const name = document.createElement('span');
+                    name.className = 'search-result-name';
+                    const ticker = document.createElement('strong');
+                    ticker.textContent = symbol.replace('BINANCE:', '');
+                    const company = document.createElement('small');
+                    company.textContent = instrument.name + ' · ' + instrument.category;
+                    name.append(ticker, company);
+                    const price = document.createElement('span');
+                    price.className = 'search-result-price';
+                    price.textContent = currencyFormat.format(instrument.price);
+                    option.append(icon, name, price);
+                    results.append(option);
+                });
+            }
+            results.hidden = false;
+        }
+
+        function setAppScreen(screen) {
+            if (screen === 'portfolio') screen = 'holdings';
+            el('leaderboardView').hidden = screen !== 'leaderboard';
+            el('analyticsView').hidden = screen !== 'analytics';
+            document.querySelectorAll('.subnav-link').forEach(button => {
+                button.classList.toggle('active', button.dataset.screen === screen);
+            });
+            document.querySelectorAll('.mobile-nav-item').forEach(button => {
+                button.classList.toggle('active', button.dataset.screen === screen);
+            });
+            document.querySelectorAll('.primary-tab').forEach(button => {
+                button.classList.toggle('active',
+                    button.dataset.screen === 'portfolio' && screen === 'holdings'
+                    || button.dataset.category === assetFilter && screen === 'explore');
+            });
+            const terminalButton = el('terminalToggle');
+            if (screen === 'terminal') {
+                document.body.classList.add('terminal-mode');
+                terminalButton.setAttribute('aria-pressed', 'true');
+                setChartType('CANDLES');
+                setTerminalDock(terminalDockMode);
+                window.requestAnimationFrame(() => chart.timeScale().fitContent());
+                return;
+            }
+            if (document.body.classList.contains('terminal-mode')) {
+                document.body.classList.remove('terminal-mode');
+                terminalButton.setAttribute('aria-pressed', 'false');
+                el('depthPanel').hidden = false;
+                el('terminalDockContent').hidden = true;
+                setChartType(standardChartType);
+            }
+            if (screen === 'leaderboard') {
+                loadLeaderboard();
+                el('leaderboardView').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            } else if (screen === 'analytics') {
+                loadAnalytics();
+                el('analyticsView').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            } else if (screen === 'orders') {
+                setActivityView('history');
+                el('activityPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            } else if (screen === 'holdings') {
+                setActivityView('holdings');
+                el('activityPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            } else if (screen === 'positions') {
+                setActivityView('holdings');
+                el('activityPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+                toast('Separate intraday positions are not provided by the current API; showing holdings.', false);
+            } else if (screen === 'watchlist') {
+                el('watchlist').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            } else if (screen === 'explore') {
+                el('explore').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+            if (el('profileMenu').open) el('profileMenu').open = false;
+        }
+
+        async function loadLeaderboard() {
+            const body = el('leaderboardBody');
+            body.replaceChildren();
+            try {
+                const entries = await apiRequest('/api/v1/analytics/leaderboard');
+                if (!Array.isArray(entries)) throw new Error('Leaderboard response is invalid.');
+                entries.forEach(entry => {
+                    const row = body.insertRow();
+                    renderTableCell(row, '#' + entry.rank);
+                    renderTableCell(row, String(entry.traderName || 'Trader')
+                        + (entry.demo ? ' · Demo' : ''));
+                    renderTableCell(row, Number(entry.portfolioReturnPercent).toFixed(2) + '%',
+                        Number(entry.portfolioReturnPercent) >= 0 ? 'positive' : 'negative');
+                    renderTableCell(row, currencyFormat.format(Number(entry.realizedPnl || 0)));
+                    renderTableCell(row, currencyFormat.format(Number(entry.unrealizedPnl || 0)));
+                    renderTableCell(row, numberFormat.format(Number(entry.totalTradesCount || 0)));
+                    renderTableCell(row, Number(entry.winRatePercent || 0).toFixed(2) + '%');
+                });
+                if (!entries.length) showAnalyticsEmpty(body, 7, 'No leaderboard entries yet.');
+            } catch (error) {
+                showAnalyticsEmpty(body, 7, 'Could not load leaderboard: ' + error.message);
+            }
+        }
+
+        async function loadAnalytics() {
+            try {
+                const summary = await apiRequest('/api/v1/analytics/summary');
+                el('analyticsReturn').textContent =
+                    Number(summary.portfolioReturnPercent || 0).toFixed(2) + '%';
+                el('analyticsWinRate').textContent =
+                    Number(summary.winRatePercent || 0).toFixed(2) + '%';
+                el('analyticsRealized').textContent = currencyFormat.format(Number(summary.realizedPnl || 0));
+                el('analyticsUnrealized').textContent =
+                    currencyFormat.format(Number(summary.unrealizedPnl || 0));
+                el('analyticsTrades').textContent = numberFormat.format(Number(summary.totalTradesCount || 0));
+                renderAllocation(Array.isArray(summary.allocation) ? summary.allocation : []);
+            } catch (error) {
+                toast('Could not load portfolio analytics: ' + error.message, true);
+            }
+        }
+
+        function scheduleAnalyticsRefresh() {
+            if (el('analyticsView').hidden || analyticsRefreshTimeout != null) return;
+            analyticsRefreshTimeout = window.setTimeout(() => {
+                analyticsRefreshTimeout = null;
+                loadAnalytics();
+            }, 1000);
+        }
+
+        function renderAllocation(allocation) {
+            const legend = el('allocationLegend');
+            legend.replaceChildren();
+            const colors = ['#00b386', '#4f7df3', '#f59e0b', '#a855f7', '#eb5b3c', '#06b6d4'];
+            let offset = 0;
+            const segments = [];
+            allocation.forEach((item, index) => {
+                const color = colors[index % colors.length];
+                const percent = Math.max(0, Number(item.allocationPercent || 0));
+                segments.push(color + ' ' + offset + '% ' + (offset + percent) + '%');
+                offset += percent;
+                const row = document.createElement('div');
+                row.className = 'allocation-row';
+                const swatch = document.createElement('span');
+                swatch.className = 'allocation-swatch';
+                swatch.style.backgroundColor = color;
+                const label = document.createElement('span');
+                label.textContent = item.symbol + ' · ' + item.productType;
+                const value = document.createElement('strong');
+                value.textContent = percent.toFixed(2) + '%';
+                row.append(swatch, label, value);
+                legend.append(row);
+            });
+            el('allocationChart').style.background = segments.length
+                ? 'conic-gradient(' + segments.join(', ') + ')'
+                : 'conic-gradient(#e5e7eb 0 100%)';
+            if (!allocation.length) {
+                const empty = document.createElement('p');
+                empty.className = 'allocation-empty';
+                empty.textContent = 'Your allocation will appear after your first executed buy.';
+                legend.append(empty);
+            }
+        }
+
+        function showAnalyticsEmpty(body, columnCount, message) {
+            const row = body.insertRow();
+            const cell = row.insertCell();
+            cell.colSpan = columnCount;
+            cell.className = 'empty-cell';
+            cell.textContent = message;
+        }
+
+        function setTerminalDock(mode) {
+            terminalDockMode = mode;
+            document.querySelectorAll('[data-dock-action]').forEach(button => {
+                button.classList.toggle('active', button.dataset.dockAction === mode);
+            });
+            el('depthPanel').hidden = mode !== 'depth';
+            const content = el('terminalDockContent');
+            content.hidden = mode === 'depth';
+            if (mode !== 'depth') renderTerminalDock();
+        }
+
+        function renderTerminalDock() {
+            const content = el('terminalDockContent');
+            if (!content || content.hidden) return;
+            content.replaceChildren();
+            const titles = {
+                orders: 'Recent orders',
+                watchlist: 'Market watchlist',
+                holdings: 'Your holdings',
+                balance: 'Paper balance'
+            };
+            const heading = document.createElement('div');
+            heading.className = 'dock-content-heading';
+            const title = document.createElement('strong');
+            title.textContent = titles[terminalDockMode] || 'Market details';
+            heading.append(title);
+            content.append(heading);
+
+            if (terminalDockMode === 'orders') {
+                const recent = lastOrders.slice(0, 5);
+                if (!recent.length) {
+                    appendDockEmpty(content, 'Orders you place will appear here.');
+                } else {
+                    recent.forEach(order => {
+                        const row = createDockRow(order.symbol || '—',
+                            (order.side || '') + ' · ' + (order.orderType || 'LIMIT'),
+                            order.status || '—');
+                        content.append(row);
+                    });
+                }
+                content.append(createDockAction('View all orders', () => setAppScreen('orders')));
+            } else if (terminalDockMode === 'watchlist') {
+                visibleInstruments().filter(([symbol]) => watchlistSymbols.includes(symbol))
+                    .forEach(([symbol, instrument]) => {
+                    const row = createDockRow(symbol.replace('BINANCE:', ''), instrument.name,
+                        currencyFormat.format(instrument.price),
+                        () => selectInstrument(symbol, false));
+                    content.append(row);
+                });
+            } else if (terminalDockMode === 'holdings') {
+                if (!holdings.length) {
+                    appendDockEmpty(content, 'Completed BUY orders create holdings here.');
+                } else {
+                    holdings.forEach(holding => {
+                        const quantity = Number(holding.quantity || 0);
+                        const price = instruments[holding.symbol]
+                            ? instruments[holding.symbol].price
+                            : Number(holding.averageBuyPrice || 0);
+                        const row = createDockRow(holding.symbol,
+                            numberFormat.format(quantity) + ' shares',
+                            currencyFormat.format(quantity * price));
+                        content.append(row);
+                    });
+                }
+                content.append(createDockAction('Open holdings', () => setAppScreen('holdings')));
+            } else {
+                const balance = createDockRow('Available', 'Ready to trade',
+                    currencyFormat.format(availableBalance));
+                const locked = createDockRow('Reserved', 'Open orders',
+                    currencyFormat.format(lockedBalance));
+                content.append(balance, locked);
+            }
+        }
+
+        function createDockRow(label, detail, value, action) {
+            const row = document.createElement(action ? 'button' : 'div');
+            if (action) {
+                row.type = 'button';
+                row.addEventListener('click', action);
+            }
+            row.className = 'dock-content-row';
+            const identity = document.createElement('span');
+            const name = document.createElement('strong');
+            name.textContent = label;
+            const subtitle = document.createElement('small');
+            subtitle.textContent = detail;
+            identity.append(name, subtitle);
+            const amount = document.createElement('span');
+            amount.textContent = value;
+            row.append(identity, amount);
+            return row;
+        }
+
+        function appendDockEmpty(container, message) {
+            const empty = document.createElement('p');
+            empty.className = 'dock-empty';
+            empty.textContent = message;
+            container.append(empty);
+        }
+
+        function createDockAction(label, action) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'dock-content-action';
+            button.textContent = label;
+            button.addEventListener('click', action);
+            return button;
+        }
+
         function renderWatchlist() {
             const container = el('watchlistItems');
             container.replaceChildren();
             const query = watchlistQuery.trim().toLocaleLowerCase();
-            const filteredInstruments = Object.entries(instruments).filter(([symbol, instrument]) =>
-                !query || symbol.toLocaleLowerCase().includes(query)
+            const filteredInstruments = visibleInstruments().filter(([symbol, instrument]) =>
+                watchlistSymbols.includes(symbol)
+                    && (!query || symbol.toLocaleLowerCase().includes(query)
                     || instrument.name.toLocaleLowerCase().includes(query)
-                    || instrument.category.toLocaleLowerCase().includes(query));
+                    || instrument.category.toLocaleLowerCase().includes(query)));
             el('watchlistCount').textContent = filteredInstruments.length + ' of '
-                + Object.keys(instruments).length + ' instruments';
+                + watchlistSymbols.length + ' saved';
+            if (!filteredInstruments.length) {
+                const empty = document.createElement('p');
+                empty.className = 'depth-empty';
+                empty.textContent = 'Your watchlist is empty. Select an instrument and tap ★ to add it.';
+                container.append(empty);
+                return;
+            }
             filteredInstruments.forEach(([symbol, instrument]) => {
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.className = 'watch-row' + (symbol === selectedSymbol ? ' active' : '');
+                button.dataset.symbol = symbol;
                 button.setAttribute('aria-pressed', String(symbol === selectedSymbol));
                 button.addEventListener('click', () => selectInstrument(symbol));
 
@@ -1063,9 +1774,54 @@
             });
         }
 
+        function updateWatchlistToggle() {
+            const saved = watchlistSymbols.includes(selectedSymbol);
+            const button = el('watchlistToggle');
+            button.textContent = saved ? '★' : '☆';
+            button.setAttribute('aria-pressed', String(saved));
+            button.title = saved ? 'Remove from your watchlist' : 'Add to your watchlist';
+        }
+
+        async function toggleWatchlist(symbol) {
+            if (!currentUser) {
+                showAuthModal();
+                return;
+            }
+            const previous = watchlistSymbols.slice();
+            watchlistSymbols = previous.includes(symbol)
+                ? previous.filter(item => item !== symbol)
+                : [...previous, symbol];
+            renderWatchlist();
+            renderQuickWatchlist();
+            updateWatchlistToggle();
+            try {
+                const saved = await apiRequest('/api/v1/watchlist', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ symbols: watchlistSymbols })
+                });
+                if (!saved || !Array.isArray(saved.symbols)) {
+                    throw new Error('The server returned an invalid watchlist.');
+                }
+                watchlistSymbols = saved.symbols;
+                renderWatchlist();
+                renderQuickWatchlist();
+                updateWatchlistToggle();
+                syncTickSubscriptions();
+            } catch (error) {
+                watchlistSymbols = previous;
+                renderWatchlist();
+                renderQuickWatchlist();
+                updateWatchlistToggle();
+                syncTickSubscriptions();
+                toast(error.message, true);
+            }
+        }
+
         function updateInstrumentHeader() {
             const instrument = instruments[selectedSymbol];
             el('instrumentSymbol').textContent = selectedSymbol;
+            el('terminalSymbol').textContent = selectedSymbol.replace('BINANCE:', '');
             el('instrumentName').textContent = instrument.name;
             el('instrumentExchange').textContent = instrument.exchange;
             el('quoteSource').textContent = instrument.live ? 'Live feed' : 'Simulated';
@@ -1077,15 +1833,16 @@
             el('marketChange').className = 'market-change ' + (instrument.change >= 0 ? 'positive' : 'negative');
             el('dayHigh').textContent = currencyFormat.format(dayHigh || instrument.price);
             el('dayLow').textContent = currencyFormat.format(Number.isFinite(dayLow) ? dayLow : instrument.price);
-            el('chartPeriodLabel').textContent = selectedSymbol + ' · Intraday';
+            el('chartPeriodLabel').textContent = selectedSymbol + ' · 1m';
             if (orderType === 'MARKET') {
                 el('orderPrice').value = instrument.price.toFixed(2);
             }
             updateOrderValue();
             updateSubmitButton();
+            updateWatchlistToggle();
         }
 
-        function selectInstrument(symbol) {
+        function selectInstrument(symbol, navigateToDetail) {
             if (!instruments[symbol]) return;
             selectedSymbol = symbol;
             tickCount = 0;
@@ -1093,11 +1850,15 @@
             dayLow = Number.POSITIVE_INFINITY;
             renderDepth(null);
             renderWatchlist();
+            renderExploreCards();
             updateInstrumentHeader();
             el('orderPrice').value = instruments[symbol].price.toFixed(2);
             updateOrderValue();
             loadHistoricalCandles(symbol);
             syncTickSubscriptions();
+            if (navigateToDetail) {
+                document.querySelector('.market-layout').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
         }
 
         function applyChartCandles(candles, fitContent) {
@@ -1115,23 +1876,44 @@
                 time: candle.time,
                 value: candle.volume,
                 color: candle.close >= candle.open
-                    ? 'rgba(0, 208, 156, .48)'
+                    ? 'rgba(0, 179, 134, .48)'
                     : 'rgba(235, 91, 60, .42)'
             }));
             lineSeries.setData(line);
             candleSeries.setData(orderedCandles.map(({ time, open, high, low, close }) =>
                 ({ time, open, high, low, close })));
             volumeSeries.setData(volumes);
+            updateIndicatorSeries(orderedCandles);
             latestChartBarTime = orderedCandles.length
                 ? orderedCandles[orderedCandles.length - 1].time
                 : null;
             if (fitContent) chart.timeScale().fitContent();
         }
 
-        async function loadHistoricalCandles(symbol) {
+        function updateIndicatorSeries(candles) {
+            let smaSum = 0;
+            let ema = null;
+            const alpha = 2 / 51;
+            const sma = [];
+            const emaData = [];
+            candles.forEach((candle, index) => {
+                smaSum += candle.close;
+                if (index >= 20) smaSum -= candles[index - 20].close;
+                if (index >= 19) sma.push({ time: candle.time, value: smaSum / 20 });
+                ema = ema == null ? candle.close : candle.close * alpha + ema * (1 - alpha);
+                if (index >= 49) emaData.push({ time: candle.time, value: ema });
+            });
+            smaSeries.setData(sma);
+            emaSeries.setData(emaData);
+        }
+
+        async function loadHistoricalCandles(symbol, timeframe) {
             const requestGeneration = ++chartLoadGeneration;
-            const preserveLiveCandles = chartDataSymbol === symbol;
+            const activeTimeframe = timeframe || selectedTimeframe;
+            const preserveLiveCandles = chartDataSymbol === symbol
+                && chartDataTimeframe === activeTimeframe;
             chartDataSymbol = symbol;
+            chartDataTimeframe = activeTimeframe;
             if (!preserveLiveCandles) {
                 candleDataByTime.clear();
                 volumeDataByTime.clear();
@@ -1141,12 +1923,16 @@
                 volumeSeries.setData([]);
             }
             try {
-                const candles = await apiRequest('/api/market/candles?symbol='
-                    + encodeURIComponent(symbol) + '&interval=1m');
+                const candles = authToken
+                    ? await apiRequest('/api/v1/market/candles/' + encodeURIComponent(symbol)
+                        + '?timeframe=' + encodeURIComponent(activeTimeframe))
+                    : await apiRequest('/api/market/candles?symbol='
+                        + encodeURIComponent(symbol) + '&interval=1m');
                 if (!Array.isArray(candles)) {
                     throw new Error('Historical market data response must be a candle list.');
                 }
-                if (requestGeneration !== chartLoadGeneration || selectedSymbol !== symbol) return;
+                if (requestGeneration !== chartLoadGeneration || selectedSymbol !== symbol
+                    || activeTimeframe !== selectedTimeframe) return;
                 const mergedCandles = new Map();
                 candles.forEach(candle => {
                     const time = Number(candle.time);
@@ -1168,6 +1954,7 @@
                     });
                 });
                 applyChartCandles([...mergedCandles.values()], true);
+                el('chartPeriodLabel').textContent = selectedSymbol + ' · ' + activeTimeframe;
             } catch (error) {
                 if (requestGeneration === chartLoadGeneration) {
                     console.error('Could not load historical candles for ' + symbol + ':', error);
@@ -1186,6 +1973,7 @@
             dayHigh = 0;
             dayLow = Number.POSITIVE_INFINITY;
             renderWatchlist();
+            renderExploreCards();
             updateInstrumentHeader();
             loadHistoricalCandles(selectedSymbol);
         }
@@ -1222,7 +2010,9 @@
                 const tickSeconds = Number.isFinite(timestampMillis)
                     ? Math.floor(timestampMillis / 1000)
                     : Math.floor(Date.now() / 1000);
-                const barTime = Math.floor(tickSeconds / 60) * 60;
+                const timeframeSeconds = selectedTimeframe === '5m' ? 300
+                    : selectedTimeframe === '1D' ? 86400 : 60;
+                const barTime = Math.floor(tickSeconds / timeframeSeconds) * timeframeSeconds;
                 const previousCandle = candleDataByTime.get(barTime);
                 const tickVolume = Number.isFinite(Number(tick.tickVolume))
                     ? Number(tick.tickVolume)
@@ -1236,22 +2026,27 @@
                         time: barTime,
                         open: previousCandle.open,
                         high: Math.max(previousCandle.high,
-                            Number.isFinite(tickHigh) ? tickHigh : price, price),
+                            selectedTimeframe === '1m' && Number.isFinite(tickHigh) ? tickHigh : price, price),
                         low: Math.min(previousCandle.low,
-                            Number.isFinite(tickLow) ? tickLow : price, price),
-                        close: Number.isFinite(tickClose) ? tickClose : price
+                            selectedTimeframe === '1m' && Number.isFinite(tickLow) ? tickLow : price, price),
+                        close: selectedTimeframe === '1m' && Number.isFinite(tickClose) ? tickClose : price
                     }
                     : {
                         time: barTime,
-                        open: Number.isFinite(tickOpen) ? tickOpen : price,
-                        high: Number.isFinite(tickHigh) ? tickHigh : price,
-                        low: Number.isFinite(tickLow) ? tickLow : price,
-                        close: Number.isFinite(tickClose) ? tickClose : price
+                        open: selectedTimeframe === '1m' && Number.isFinite(tickOpen) ? tickOpen : price,
+                        high: selectedTimeframe === '1m' && Number.isFinite(tickHigh) ? tickHigh : price,
+                        low: selectedTimeframe === '1m' && Number.isFinite(tickLow) ? tickLow : price,
+                        close: selectedTimeframe === '1m' && Number.isFinite(tickClose) ? tickClose : price
                     };
-                const reportedVolume = Number(tick.volume);
+                const reportedVolume = selectedTimeframe === '1m' ? Number(tick.volume) : NaN;
                 const volume = Number.isFinite(reportedVolume)
                     ? reportedVolume
-                    : (volumeDataByTime.get(barTime) || 0) + tickVolume;
+                    : (previousCandle ? previousCandle.volume : 0) + tickVolume;
+                el('terminalOpen').textContent = currencyFormat.format(candle.open);
+                el('terminalHigh').textContent = currencyFormat.format(candle.high);
+                el('terminalLow').textContent = currencyFormat.format(candle.low);
+                el('terminalClose').textContent = currencyFormat.format(candle.close);
+                el('terminalVolume').textContent = numberFormat.format(volume);
                 candleDataByTime.set(barTime, { ...candle, volume });
                 volumeDataByTime.set(barTime, volume);
                 let historyTrimmed = false;
@@ -1272,22 +2067,28 @@
                         time: barTime,
                         value: volume,
                         color: candle.close >= candle.open
-                            ? 'rgba(0, 208, 156, .48)'
+                            ? 'rgba(0, 179, 134, .48)'
                             : 'rgba(235, 91, 60, .42)'
                     });
                     latestChartBarTime = barTime;
+                    updateIndicatorSeries(sortedCandles);
                 }
             }
-            if (symbol === 'AAPL') {
-                el('headerAaplPrice').textContent = currencyFormat.format(price);
-                const change = instrument.change;
-                el('headerAaplChange').textContent = (change >= 0 ? '+' : '') + change.toFixed(2) + '%';
-                el('headerAaplChange').className = 'index-change ' + (change >= 0 ? 'positive' : 'negative');
+            if (symbol === 'BINANCE:BTCUSDT' || symbol === 'BINANCE:ETHUSDT') {
+                const prefix = symbol === 'BINANCE:BTCUSDT' ? 'tickerBtc' : 'tickerEth';
+                el(prefix + 'Price').textContent = currencyFormat.format(price);
+                const tickerChange = el(prefix + 'Change');
+                tickerChange.textContent = (instrument.change >= 0 ? '+' : '')
+                    + instrument.change.toFixed(2) + '%';
+                tickerChange.className = 'index-change ' + (instrument.change >= 0 ? 'positive' : 'negative');
             }
-            if (symbol === selectedSymbol || previousPrice !== price) renderWatchlist();
+            if (symbol === selectedSymbol || previousPrice !== price) updateQuoteDisplays(symbol);
             if (activeView === 'holdings' && holdings.some(holding => holding.symbol === symbol)) {
                 renderHoldings(true);
             }
+            if (holdings.some(holding => holding.symbol === symbol)) renderPortfolioSummary();
+            if (holdings.some(holding => holding.symbol === symbol)) scheduleAnalyticsRefresh();
+            if (terminalDockMode === 'watchlist' || terminalDockMode === 'holdings') renderTerminalDock();
         }
 
         function updateOrderValue() {
@@ -1302,6 +2103,7 @@
             const button = el('submitOrder');
             button.classList.toggle('sell', orderSide === 'SELL');
             button.textContent = (orderSide === 'BUY' ? 'Buy ' : 'Sell ') + selectedSymbol;
+            el('protectionOptions').hidden = orderSide !== 'BUY';
         }
 
         function setOrderSide(side) {
@@ -1328,12 +2130,28 @@
 
         function setChartType(type) {
             const isLine = type === 'LINE';
+            if (!document.body.classList.contains('terminal-mode')) standardChartType = type;
             lineSeries.applyOptions({ visible: isLine });
             candleSeries.applyOptions({ visible: !isLine });
             el('lineChartButton').classList.toggle('active', isLine);
             el('lineChartButton').setAttribute('aria-pressed', String(isLine));
             el('candleChartButton').classList.toggle('active', !isLine);
             el('candleChartButton').setAttribute('aria-pressed', String(!isLine));
+        }
+
+        function setTimeframe(timeframe) {
+            if (!['1m', '5m', '1D'].includes(timeframe)) return;
+            selectedTimeframe = timeframe;
+            document.querySelectorAll('.timeframe').forEach(button => {
+                button.classList.toggle('active', button.dataset.timeframe === timeframe);
+            });
+            document.querySelectorAll('.terminal-interval[data-timeframe]').forEach(button => {
+                const active = button.dataset.timeframe === timeframe;
+                button.classList.toggle('active', active);
+                button.setAttribute('aria-pressed', String(active));
+            });
+            el('chartPeriodLabel').textContent = selectedSymbol + ' · ' + timeframe;
+            loadHistoricalCandles(selectedSymbol, timeframe);
         }
 
         function setAuthMode(registerMode) {
@@ -1372,7 +2190,10 @@
         function showAuthModal(message) {
             el('authOverlay').hidden = false;
             el('profileControl').hidden = true;
+            el('profileMenu').hidden = true;
+            el('authCancelButton').hidden = !currentUser;
             el('authError').textContent = message || '';
+            el('authCancelButton').hidden = !currentUser;
             el('authEmail').focus({ preventScroll: true });
         }
 
@@ -1387,13 +2208,21 @@
             const initial = name.split(/\s+/).slice(0, 2).map(part => part.charAt(0)).join('').toUpperCase();
             el('profileInitial').textContent = initial || 'TP';
             el('profileName').textContent = name;
+            el('menuProfileName').textContent = name;
+            el('profileEmail').textContent = String(user.email || '').endsWith('@guest.tradepulse.invalid')
+                ? 'Guest demo account' : String(user.email || 'Account');
             el('profileControl').hidden = false;
+            el('profileMenu').hidden = false;
         }
 
         function clearPrivateState() {
             if (orderTopicSubscription) {
                 orderTopicSubscription.unsubscribe();
                 orderTopicSubscription = null;
+            }
+            if (alertTopicSubscription) {
+                alertTopicSubscription.unsubscribe();
+                alertTopicSubscription = null;
             }
             if (stompClient && stompClient.connected) {
                 const client = stompClient;
@@ -1408,6 +2237,7 @@
             }
             authToken = null;
             currentUser = null;
+            watchlistSymbols = Object.keys(instruments);
             lastOrders = [];
             holdings = [];
             availableBalance = 0;
@@ -1416,6 +2246,13 @@
             el('walletAvailable').textContent = '—';
             el('padAvailable').textContent = '—';
             el('profileControl').hidden = true;
+            el('profileMenu').hidden = true;
+            el('dropdownWallet').textContent = '—';
+            renderNotificationCount();
+            renderPortfolioSummary();
+            renderWatchlist();
+            renderQuickWatchlist();
+            updateWatchlistToggle();
         }
 
         function handleUnauthorized() {
@@ -1432,17 +2269,22 @@
                 || !session.user || !session.user.id) {
                 throw new Error('The server returned an invalid authentication response.');
             }
+            if (currentUser && currentUser.id !== session.user.id) clearPrivateState();
             authToken = session.token;
             currentUser = session.user;
             localStorage.setItem(AUTH_TOKEN_KEY, authToken);
             updateProfile(currentUser);
             hideAuthModal();
-            const results = await Promise.allSettled([refreshWallet(), refreshOrders(), fetchHoldings()]);
+            const results = await Promise.allSettled([
+                refreshWallet(), refreshOrders(), fetchHoldings(), refreshWatchlist()
+            ]);
             results.forEach((result, index) => {
                 if (result.status === 'rejected') {
-                    console.error(['Wallet', 'Orders', 'Holdings'][index] + ' load failed:', result.reason);
+                    console.error(['Wallet', 'Orders', 'Holdings', 'Watchlist'][index]
+                        + ' load failed:', result.reason);
                 }
             });
+            loadHistoricalCandles(selectedSymbol, selectedTimeframe);
             connectMarketFeed();
         }
 
@@ -1458,12 +2300,16 @@
                 currentUser = profile;
                 updateProfile(profile);
                 hideAuthModal();
-                const results = await Promise.allSettled([refreshWallet(), refreshOrders(), fetchHoldings()]);
+                const results = await Promise.allSettled([
+                    refreshWallet(), refreshOrders(), fetchHoldings(), refreshWatchlist()
+                ]);
                 results.forEach((result, index) => {
                     if (result.status === 'rejected') {
-                        console.error(['Wallet', 'Orders', 'Holdings'][index] + ' load failed:', result.reason);
+                        console.error(['Wallet', 'Orders', 'Holdings', 'Watchlist'][index]
+                            + ' load failed:', result.reason);
                     }
                 });
+                loadHistoricalCandles(selectedSymbol, selectedTimeframe);
                 connectMarketFeed();
             } catch (error) {
                 console.error('Could not restore TradePulse session:', error);
@@ -1493,13 +2339,27 @@
             if (isRegisterMode) payload.fullName = el('authFullName').value.trim();
             try {
                 const session = await apiRequest(
-                    isRegisterMode ? '/api/auth/register' : '/api/auth/login',
+                    isRegisterMode ? '/api/v1/auth/register' : '/api/v1/auth/login',
                     { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
                 await startAuthenticatedSession(session);
             } catch (error) {
                 el('authError').textContent = error.message;
             } finally {
                 button.disabled = false;
+            }
+
+            async function startGuestSession() {
+                const button = el('guestLoginButton');
+                button.disabled = true;
+                el('authError').textContent = '';
+                try {
+                    const session = await apiRequest('/api/v1/auth/guest', { method: 'POST' });
+                    await startAuthenticatedSession(session);
+                } catch (error) {
+                    el('authError').textContent = error.message;
+                } finally {
+                    button.disabled = false;
+                }
             }
         }
 
@@ -1543,18 +2403,22 @@
                 badge.title = isFinnhub
                     ? 'Live market data from Finnhub'
                     : 'Simulated market data is active';
+                el('dashboardFeedState').textContent = isFinnhub ? 'Live' : 'Simulated';
             } catch (error) {
                 console.error('Could not load market data provider status:', error);
                 el('marketProviderBadge').textContent = 'STATUS UNAVAILABLE';
                 el('marketProviderBadge').classList.add('simulated');
                 el('marketProviderBadge').title = 'Could not verify the active market data provider';
+                el('dashboardFeedState').textContent = 'Unavailable';
             }
         }
 
         async function apiRequest(url, options) {
             const requestOptions = options || {};
             const headers = new Headers(requestOptions.headers || {});
-            if (authToken && !url.startsWith('/api/auth/login') && !url.startsWith('/api/auth/register')) {
+            const isAuthEndpoint = url.startsWith('/api/auth/')
+                || url.startsWith('/api/v1/auth/');
+            if (authToken && !isAuthEndpoint) {
                 headers.set('Authorization', 'Bearer ' + authToken);
             }
             const response = await fetch(url, { ...requestOptions, headers });
@@ -1573,8 +2437,7 @@
             if (!response.ok) {
                 console.error((options && options.method || 'GET') + ' ' + url + ' failed: '
                     + response.status + ' ' + response.statusText + '; response body:', text);
-                if (response.status === 401 && authToken
-                    && !url.startsWith('/api/auth/login') && !url.startsWith('/api/auth/register')) {
+                if (response.status === 401 && authToken && !isAuthEndpoint) {
                     handleUnauthorized();
                 }
                 throw new Error((payload && (payload.error || payload.detail))
@@ -1593,11 +2456,26 @@
             applyWallet(wallet);
         }
 
+        async function refreshWatchlist() {
+            if (!currentUser) return;
+            const watchlist = await apiRequest('/api/v1/watchlist');
+            if (!watchlist || !Array.isArray(watchlist.symbols)) {
+                throw new Error('Watchlist response is invalid.');
+            }
+            watchlistSymbols = watchlist.symbols.filter(symbol => instruments[symbol]);
+            renderWatchlist();
+            renderQuickWatchlist();
+            updateWatchlistToggle();
+            syncTickSubscriptions();
+        }
+
         function applyWallet(wallet) {
             availableBalance = Number(wallet.availableBalance);
             lockedBalance = Number(wallet.lockedBalance || 0);
             el('walletAvailable').textContent = currencyFormat.format(availableBalance);
             el('padAvailable').textContent = currencyFormat.format(availableBalance);
+            el('dropdownWallet').textContent = currencyFormat.format(availableBalance);
+            if (terminalDockMode === 'balance') renderTerminalDock();
         }
 
         function renderTableCell(row, value, className) {
@@ -1638,6 +2516,7 @@
         }
 
         function renderOrders() {
+            renderNotificationCount();
             const body = el('ordersBody');
             body.replaceChildren();
             if (activeView === 'holdings') {
@@ -1846,6 +2725,8 @@
             });
             lastOrders = orders;
             renderOrders();
+            renderPortfolioSummary();
+            if (terminalDockMode === 'orders') renderTerminalDock();
         }
 
         async function fetchHoldings() {
@@ -1856,6 +2737,8 @@
                 throw new Error('Holdings response is not a list.');
             }
             holdings = result;
+            renderPortfolioSummary();
+            if (terminalDockMode === 'holdings') renderTerminalDock();
             if (activeView === 'holdings') renderHoldings(false);
         }
 
@@ -1875,6 +2758,20 @@
                 toast('Required margin exceeds your available cash.', true);
                 return;
             }
+            const stopLoss = el('stopLossPrice').value.trim();
+            const target = el('targetPrice').value.trim();
+            if (orderSide === 'BUY') {
+                const stopLossValue = stopLoss ? Number(stopLoss) : null;
+                const targetValue = target ? Number(target) : null;
+                if ((stopLossValue != null && (!Number.isFinite(stopLossValue)
+                        || stopLossValue <= 0 || stopLossValue >= price))
+                    || (targetValue != null && (!Number.isFinite(targetValue)
+                        || targetValue <= price))
+                    || (stopLossValue != null && targetValue != null && stopLossValue >= targetValue)) {
+                    toast('For a BUY, stop-loss must be below and target above the order price.', true);
+                    return;
+                }
+            }
 
             const button = el('submitOrder');
             button.disabled = true;
@@ -1887,7 +2784,10 @@
                         side: orderSide,
                         orderType,
                         price: price.toFixed(2),
-                        quantity: String(quantity)
+                        quantity: String(quantity),
+                        productType: currentProduct.toUpperCase(),
+                        stopLossPrice: orderSide === 'BUY' && stopLoss ? stopLoss : null,
+                        targetPrice: orderSide === 'BUY' && target ? target : null
                     })
                 });
                 const placedOrder = response && response.order ? response.order : response;
@@ -1895,6 +2795,8 @@
                     + (placedOrder && placedOrder.status === 'FILLED'
                         ? ' executed successfully.' : ' order placed.'), false);
                 await Promise.all([refreshWallet(), refreshOrders(), fetchHoldings()]);
+                el('stopLossPrice').value = '';
+                el('targetPrice').value = '';
             } catch (error) {
                 toast(error.message, true);
             } finally {
@@ -1904,6 +2806,13 @@
 
         function setActivityView(view) {
             activeView = view;
+            const screen = view === 'holdings' ? 'holdings' : 'orders';
+            document.querySelectorAll('.subnav-link').forEach(button => {
+                button.classList.toggle('active', button.dataset.screen === screen);
+            });
+            document.querySelectorAll('.mobile-nav-item').forEach(button => {
+                button.classList.toggle('active', button.dataset.screen === screen);
+            });
             document.querySelectorAll('.activity-tab').forEach(button => {
                 const isActive = button.dataset.view === view;
                 button.classList.toggle('active', isActive);
@@ -1965,7 +2874,15 @@
             }
             activeTickSubscription = subscribeToTick(selectedSymbol, true);
 
-            Object.keys(instruments).forEach(symbol => {
+            const watchedSymbols = new Set(watchlistSymbols);
+            watchedSymbols.add(selectedSymbol);
+            watchlistTickSubscriptions.forEach((subscription, symbol) => {
+                if (!watchedSymbols.has(symbol)) {
+                    subscription.unsubscribe();
+                    watchlistTickSubscriptions.delete(symbol);
+                }
+            });
+            watchedSymbols.forEach(symbol => {
                 if (symbol !== selectedSymbol && !watchlistTickSubscriptions.has(symbol)) {
                     watchlistTickSubscriptions.set(symbol, subscribeToTick(symbol, false));
                 }
@@ -1977,9 +2894,11 @@
             if (activeDepthSubscription) activeDepthSubscription.unsubscribe();
             watchlistTickSubscriptions.forEach(subscription => subscription.unsubscribe());
             if (orderTopicSubscription) orderTopicSubscription.unsubscribe();
+            if (alertTopicSubscription) alertTopicSubscription.unsubscribe();
             activeTickSubscription = null;
             activeDepthSubscription = null;
             orderTopicSubscription = null;
+            alertTopicSubscription = null;
             watchlistTickSubscriptions.clear();
             syncTickSubscriptions();
             orderTopicSubscription = stompClient.subscribe('/topic/orders/' + currentUser.id, response => {
@@ -1998,6 +2917,18 @@
                         .catch(error => console.error('Could not refresh account after order update:', error));
                 } catch (error) {
                     console.error('Could not process order update:', error, response.body);
+                }
+            });
+            alertTopicSubscription = stompClient.subscribe('/topic/alerts/' + currentUser.id, response => {
+                try {
+                    const alert = JSON.parse(response.body);
+                    const trigger = alert.type === 'STOP_LOSS' ? 'Stop-loss' : 'Target';
+                    toast(trigger + ' triggered for ' + alert.symbol + ' at '
+                        + currencyFormat.format(Number(alert.price)) + '; position exited.', false);
+                    Promise.all([refreshWallet(), refreshOrders(), fetchHoldings()])
+                        .catch(error => console.error('Could not refresh account after protection trigger:', error));
+                } catch (error) {
+                    console.error('Could not process protective alert:', error, response.body);
                 }
             });
         }
@@ -2036,6 +2967,92 @@
         el('marketTab').addEventListener('click', () => setOrderType('MARKET'));
         el('lineChartButton').addEventListener('click', () => setChartType('LINE'));
         el('candleChartButton').addEventListener('click', () => setChartType('CANDLES'));
+        el('terminalToggle').addEventListener('click', () =>
+            setAppScreen(document.body.classList.contains('terminal-mode') ? 'explore' : 'terminal'));
+        document.querySelectorAll('[data-screen]').forEach(button => {
+            button.addEventListener('click', () => setAppScreen(button.dataset.screen));
+        });
+        document.querySelectorAll('.primary-tab[data-category]').forEach(button => {
+            button.addEventListener('click', () => {
+                assetFilter = button.dataset.category;
+                document.querySelectorAll('.primary-tab[data-category]').forEach(tab =>
+                    tab.classList.toggle('active', tab === button));
+                renderWatchlist();
+                renderExploreCards();
+                el('explore').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+        });
+        document.querySelectorAll('[data-order-side]').forEach(button => {
+            button.addEventListener('click', () => {
+                setOrderSide(button.dataset.orderSide);
+                el('orderForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
+            });
+        });
+        document.querySelectorAll('[data-dock-action]').forEach(button => {
+            button.addEventListener('click', () => {
+                setTerminalDock(button.dataset.dockAction);
+            });
+        });
+        el('globalSearch').addEventListener('input', event => renderSearchResults(event.target.value));
+        el('globalSearch').addEventListener('keydown', event => {
+            if (event.key === 'Escape') {
+                el('globalSearch').value = '';
+                el('searchResults').hidden = true;
+            } else if (event.key === 'Enter') {
+                const result = el('searchResults').querySelector('.search-result');
+                if (result) result.click();
+            }
+        });
+        document.addEventListener('keydown', event => {
+            if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase() === 'k') {
+                event.preventDefault();
+                el('globalSearch').focus();
+                el('globalSearch').select();
+            }
+        });
+        document.addEventListener('click', event => {
+            if (!event.target.closest('.global-search-wrap')) el('searchResults').hidden = true;
+        });
+        el('notificationButton').addEventListener('click', () => setAppScreen('orders'));
+        el('switchAccountButton').addEventListener('click', () => {
+            setAuthMode(false);
+            showAuthModal();
+        });
+        el('authCancelButton').addEventListener('click', hideAuthModal);
+        el('guestLoginButton').addEventListener('click', startGuestSession);
+        el('watchlistToggle').addEventListener('click', () => toggleWatchlist(selectedSymbol));
+        el('addFundsButton').addEventListener('click', async () => {
+            const amount = window.prompt('Add virtual funds (INR):', '10000');
+            if (amount == null) return;
+            try {
+                const wallet = await apiRequest('/api/v1/account/add-funds', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ amount })
+                });
+                applyWallet(wallet);
+                toast('Virtual funds added to your paper wallet.', false);
+            } catch (error) {
+                toast(error.message, true);
+            }
+        });
+        el('resetAccountButton').addEventListener('click', async () => {
+            if (!window.confirm('Reset available cash to ₹1,00,000? Existing holdings are unchanged.')) return;
+            try {
+                const wallet = await apiRequest('/api/v1/account/reset', { method: 'POST' });
+                applyWallet(wallet);
+                await Promise.all([refreshOrders(), fetchHoldings()]);
+                toast('Paper account reset successfully.', false);
+            } catch (error) {
+                toast(error.message, true);
+            }
+        });
+        el('themeToggle').addEventListener('click', () => {
+            const enabled = document.body.classList.toggle('dark-theme');
+            localStorage.setItem('tradepulse_theme', enabled ? 'dark' : 'light');
+            el('themeToggle').textContent = enabled ? 'Switch to light theme' : 'Switch to dark theme';
+            applyChartTheme();
+        });
         el('orderPrice').addEventListener('input', updateOrderValue);
         el('orderPrice').addEventListener('change', event => {
             const value = Number(event.target.value);
@@ -2052,10 +3069,17 @@
                 updateOrderValue();
             }
         });
-        document.querySelectorAll('.quick-chip[data-add]').forEach(button => {
+        el('smaToggle').addEventListener('change', event => {
+            smaEnabled = event.target.checked;
+            smaSeries.applyOptions({ visible: smaEnabled });
+        });
+        el('emaToggle').addEventListener('change', event => {
+            emaEnabled = event.target.checked;
+            emaSeries.applyOptions({ visible: emaEnabled });
+        });
+        document.querySelectorAll('.quick-chip[data-quantity]').forEach(button => {
             button.addEventListener('click', () => {
-                const quantity = Number(el('orderQuantity').value) || 0;
-                el('orderQuantity').value = String(quantity + Number(button.dataset.add));
+                el('orderQuantity').value = button.dataset.quantity;
                 updateOrderValue();
             });
         });
@@ -2083,12 +3107,8 @@
                 el('productNote').textContent = currentProduct === 'Delivery' ? 'CNC' : 'MIS';
             });
         });
-        document.querySelectorAll('.timeframe').forEach(button => {
-            button.addEventListener('click', () => {
-                document.querySelectorAll('.timeframe').forEach(item => item.classList.toggle('active', item === button));
-                el('chartPeriodLabel').textContent = selectedSymbol + ' · ' + button.dataset.timeframe;
-                chart.timeScale().fitContent();
-            });
+        document.querySelectorAll('.timeframe, .terminal-interval[data-timeframe]').forEach(button => {
+            button.addEventListener('click', () => setTimeframe(button.dataset.timeframe));
         });
         document.querySelectorAll('.activity-tab').forEach(button => {
             button.addEventListener('click', () => setActivityView(button.dataset.view));
@@ -2115,14 +3135,25 @@
             togglePasswordVisibility('authConfirmPassword', 'authConfirmVisibility', 'confirmation password'));
         el('logoutButton').addEventListener('click', logout);
 
+        if (localStorage.getItem('tradepulse_theme') === 'dark') {
+            document.body.classList.add('dark-theme');
+            el('themeToggle').textContent = 'Switch to light theme';
+            applyChartTheme();
+        }
         initializeDepthRows();
         renderDepth(null);
         renderWatchlist();
+        renderExploreCards();
+        renderPortfolioSummary();
+        renderNotificationCount();
         updateInstrumentHeader();
         el('orderPrice').value = instruments.AAPL.price.toFixed(2);
         loadHistoricalCandles(selectedSymbol);
         refreshMarketDataStatus();
         window.setInterval(refreshMarketDataStatus, 5000);
+        window.setInterval(() => {
+            if (!el('leaderboardView').hidden) loadLeaderboard();
+        }, 15000);
         restoreSession();
     })();
 </script>

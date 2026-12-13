@@ -63,6 +63,7 @@ public class FinnhubMarketDataProvider implements MarketDataProvider {
         if (this.symbols.isEmpty()) {
             throw new IllegalArgumentException("At least one Finnhub market data symbol must be configured.");
         }
+        simulator.setExternallyManagedSymbols(this.symbols);
         this.endpoint = URI.create("wss://ws.finnhub.io?token="
                 + URLEncoder.encode(apiKey, StandardCharsets.UTF_8));
         this.httpClient = HttpClient.newHttpClient();
@@ -158,6 +159,7 @@ public class FinnhubMarketDataProvider implements MarketDataProvider {
                 }
                 marketDataProcessor.processTick(symbol, price, volume,
                         Instant.ofEpochMilli(timestampNode.longValue()));
+                simulator.markExternalTick(symbol, price, Instant.ofEpochMilli(timestampNode.longValue()));
             }
         } catch (IOException | RuntimeException exception) {
             LOGGER.warn("Could not process Finnhub market data message.", exception);
@@ -231,7 +233,6 @@ public class FinnhubMarketDataProvider implements MarketDataProvider {
                     reconnectTask.cancel(false);
                     reconnectTask = null;
                 }
-                simulator.stop();
             }
             LOGGER.info("Connected to Finnhub market data for {}.", symbols);
             for (String symbol : symbols) {

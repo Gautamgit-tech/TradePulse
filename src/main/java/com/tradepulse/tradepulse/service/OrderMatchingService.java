@@ -1,6 +1,8 @@
 package com.tradepulse.tradepulse.service;
 
 import com.tradepulse.tradepulse.model.Order;
+import com.tradepulse.tradepulse.model.Holding;
+import com.tradepulse.tradepulse.model.Exchange;
 import com.tradepulse.tradepulse.model.OrderSide;
 import com.tradepulse.tradepulse.model.OrderStatus;
 import com.tradepulse.tradepulse.model.OrderType;
@@ -22,6 +24,7 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -61,6 +64,143 @@ public class OrderMatchingService {
 
         buyOrders.forEach(order -> match(order, marketPrice));
         sellOrders.forEach(order -> match(order, marketPrice));
+    }
+
+    public void processProtectiveOrders(String symbol, BigDecimal marketPrice, Exchange exchange) {
+        List<Holding> protectedHoldings = mongoTemplate.find(
+                Query.query(Criteria.where("symbol").is(symbol)
+                        .and("quantity").gt(BigDecimal.ZERO)
+                        .orOperator(Criteria.where("stopLossPrice").exists(true),
+                                Criteria.where("targetPrice").exists(true))),
+                Holding.class);
+        for (Holding holding : protectedHoldings) {
+            boolean stopLossTriggered = holding.getStopLossPrice() != null
+                    && marketPrice.compareTo(holding.getStopLossPrice()) <= 0;
+            boolean targetTriggered = holding.getTargetPrice() != null
+                    && marketPrice.compareTo(holding.getTargetPrice()) >= 0;
+            if (!stopLossTriggered && !targetTriggered || holding.isProtectionTriggered()) {
+                continue;
+            }
+            String trigger = stopLossTriggered ? "STOP_LOSS" : "TARGET";
+            if (!claimProtection(holding)) {
+                continue;
+            }
+            Order exit = new Order(holding.getUserId(), holding.getSymbol(), OrderSide.SELL,
+                    OrderType.MARKET, marketPrice, holding.getQuantity(), BigDecimal.ZERO,
+                    OrderStatus.PENDING, Instant.now());
+            exit.setProductType(holding.getProductType());
+            exit.setExchange(exchange);
+            boolean reserved = false;
+            Order savedExit = null;
+            try {
+                cancelOpenSellOrders(holding);
+                holdingService.reserveSellShares(holding.getUserId(), holding.getSymbol(),
+                        holding.getQuantity(), holding.getProductType());
+                reserved = true;
+                savedExit = orderRepository.save(exit);
+                reserved = false;
+                Order completedExit = executeMarketOrder(savedExit);
+                if (completedExit.getStatus() == OrderStatus.FILLED) {
+                    clearProtection(holding);
+                    messagingTemplate.convertAndSend("/topic/alerts/" + holding.getUserId(),
+                            (Object) Map.of("type", trigger, "symbol", symbol, "price", marketPrice,
+                                    "orderId", completedExit.getId(), "timestamp", Instant.now().toString()));
+                } else {
+                    if (completedExit.getStatus() == OrderStatus.PENDING) {
+                        releaseUnexecutedProtectionOrder(completedExit);
+                    }
+                    resetProtectionClaim(holding);
+                }
+            } catch (RuntimeException failure) {
+                if (reserved) {
+                    try {
+                        holdingService.releaseSellReservation(exit);
+                    } catch (RuntimeException releaseFailure) {
+                        failure.addSuppressed(releaseFailure);
+                    }
+                }
+                if (savedExit != null) {
+                    try {
+                        releaseUnexecutedProtectionOrder(savedExit);
+                    } catch (RuntimeException releaseFailure) {
+                        failure.addSuppressed(releaseFailure);
+                    }
+                }
+                resetProtectionClaim(holding);
+                LOGGER.error("Protective exit failed for {} / {}.", holding.getUserId(), symbol, failure);
+            }
+        }
+    }
+
+    private void releaseUnexecutedProtectionOrder(Order order) {
+        Order cancelled = mongoTemplate.findAndModify(
+                Query.query(Criteria.where("_id").is(order.getId())
+                        .and("userId").is(order.getUserId())
+                        .and("status").is(OrderStatus.PENDING)),
+                new Update().set("status", OrderStatus.CANCELLED),
+                FindAndModifyOptions.options().returnNew(true),
+                Order.class);
+        if (cancelled != null) {
+            holdingService.releaseSellReservation(cancelled);
+            messagingTemplate.convertAndSend("/topic/orders/" + order.getUserId(), cancelled);
+        }
+    }
+
+    private boolean claimProtection(Holding holding) {
+        Query claimQuery = Query.query(Criteria.where("_id").is(holding.getId())
+                .and("userId").is(holding.getUserId())
+                .and("symbol").is(holding.getSymbol())
+                .and("productType").is(holding.getProductType())
+                .and("protectionTriggered").ne(true));
+        Update claim = new Update().set("protectionTriggered", true);
+        if (holding.getStopLossPrice() == null) {
+            claimQuery.addCriteria(Criteria.where("stopLossPrice").is(null));
+        } else {
+            claimQuery.addCriteria(Criteria.where("stopLossPrice").is(holding.getStopLossPrice()));
+        }
+        if (holding.getTargetPrice() == null) {
+            claimQuery.addCriteria(Criteria.where("targetPrice").is(null));
+        } else {
+            claimQuery.addCriteria(Criteria.where("targetPrice").is(holding.getTargetPrice()));
+        }
+        return mongoTemplate.updateFirst(claimQuery, claim, Holding.class).getModifiedCount() == 1;
+    }
+
+    private void cancelOpenSellOrders(Holding holding) {
+        List<Order> openSellOrders = orderRepository.findByUserIdAndSymbolAndProductTypeAndSideAndStatus(
+                holding.getUserId(), holding.getSymbol(), holding.getProductType(),
+                OrderSide.SELL, OrderStatus.PENDING);
+        for (Order pending : openSellOrders) {
+            Order cancelled = mongoTemplate.findAndModify(
+                    Query.query(Criteria.where("_id").is(pending.getId())
+                            .and("userId").is(holding.getUserId())
+                            .and("status").is(OrderStatus.PENDING)),
+                    new Update().set("status", OrderStatus.CANCELLED),
+                    FindAndModifyOptions.options().returnNew(true),
+                    Order.class);
+            if (cancelled != null) {
+                holdingService.releaseSellReservation(cancelled);
+                messagingTemplate.convertAndSend("/topic/orders/" + holding.getUserId(), cancelled);
+            }
+        }
+    }
+
+    private void clearProtection(Holding holding) {
+        mongoTemplate.updateFirst(
+                Query.query(Criteria.where("_id").is(holding.getId())
+                        .and("userId").is(holding.getUserId())),
+                new Update().unset("stopLossPrice").unset("targetPrice")
+                        .set("protectionTriggered", false),
+                Holding.class);
+    }
+
+    private void resetProtectionClaim(Holding holding) {
+        mongoTemplate.updateFirst(
+                Query.query(Criteria.where("_id").is(holding.getId())
+                        .and("userId").is(holding.getUserId())
+                        .and("protectionTriggered").is(true)),
+                new Update().set("protectionTriggered", false),
+                Holding.class);
     }
 
     public Order executeMarketOrder(Order marketOrder) {
@@ -171,6 +311,7 @@ public class OrderMatchingService {
             }
             order.setExecutedPrice(executionPrice);
             order.setRealizedPnl(realizedPnl);
+            holdingService.removeEmptyHolding(order);
         } catch (RuntimeException settlementFailure) {
             if (walletCredited && wallet != null) {
                 try {

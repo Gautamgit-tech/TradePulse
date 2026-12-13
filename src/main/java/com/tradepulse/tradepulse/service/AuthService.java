@@ -16,6 +16,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.Locale;
+import java.util.UUID;
 
 @Service
 public class AuthService {
@@ -70,6 +71,25 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid email or password.");
         }
         return createAuthResponse(user, tradingService.getOrCreateWallet(user.getId()));
+    }
+
+    public AuthResponse guestLogin() {
+        String guestId = UUID.randomUUID().toString();
+        User user = new User("guest+" + guestId + "@guest.tradepulse.invalid",
+                passwordEncoder.encode(UUID.randomUUID().toString()),
+                "Guest Trader " + guestId.substring(0, 6), Instant.now());
+        user.setDemoAccount(true);
+        user = userRepository.save(user);
+        try {
+            return createAuthResponse(user, tradingService.getOrCreateWallet(user.getId()));
+        } catch (RuntimeException exception) {
+            try {
+                userRepository.delete(user);
+            } catch (RuntimeException cleanupFailure) {
+                exception.addSuppressed(cleanupFailure);
+            }
+            throw exception;
+        }
     }
 
     public UserProfileResponse getProfile(String userId) {

@@ -80,6 +80,13 @@ public class JwtChannelInterceptor implements ChannelInterceptor {
             }
             throw new AccessDeniedException("Cannot subscribe to another user's order updates.");
         }
+        if (destination.startsWith("/topic/alerts/")) {
+            String userId = destination.substring("/topic/alerts/".length());
+            if (accessor.getUser() != null && Objects.equals(accessor.getUser().getName(), userId)) {
+                return;
+            }
+            throw new AccessDeniedException("Cannot subscribe to another user's alerts.");
+        }
         throw new AccessDeniedException("STOMP subscription destination is not allowed.");
     }
 }

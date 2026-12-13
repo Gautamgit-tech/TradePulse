@@ -18,6 +18,7 @@ public class User {
     private String passwordHash;
     private String fullName;
     private Instant createdAt;
+    private boolean demoAccount;
 
     public User() {
     }
@@ -67,5 +68,13 @@ public class User {
 
     public void setCreatedAt(Instant createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public boolean isDemoAccount() {
+        return demoAccount;
+    }
+
+    public void setDemoAccount(boolean demoAccount) {
+        this.demoAccount = demoAccount;
     }
 }

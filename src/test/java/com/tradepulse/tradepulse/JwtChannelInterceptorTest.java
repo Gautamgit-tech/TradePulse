@@ -71,6 +71,22 @@ class JwtChannelInterceptorTest {
     }
 
     @Test
+    void usersCanSubscribeOnlyToTheirOwnAlerts() {
+        StompHeaderAccessor ownAlerts = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        ownAlerts.setDestination("/topic/alerts/user-123");
+        ownAlerts.setUser(new UsernamePasswordAuthenticationToken(
+                "user-123", null, AuthorityUtils.createAuthorityList("ROLE_USER")));
+        interceptor.preSend(createMessage(ownAlerts), channel);
+
+        StompHeaderAccessor otherAlerts = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        otherAlerts.setDestination("/topic/alerts/someone-else");
+        otherAlerts.setUser(new UsernamePasswordAuthenticationToken(
+                "user-123", null, AuthorityUtils.createAuthorityList("ROLE_USER")));
+        assertThrows(AccessDeniedException.class,
+                () -> interceptor.preSend(createMessage(otherAlerts), channel));
+    }
+
+    @Test
     void anonymousClientCanSubscribeToPublicMarketData() {
         StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
         accessor.setDestination("/topic/ticks/AAPL");

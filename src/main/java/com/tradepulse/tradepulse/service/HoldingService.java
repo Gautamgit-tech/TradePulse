@@ -4,6 +4,7 @@ import com.tradepulse.tradepulse.model.Holding;
 import com.tradepulse.tradepulse.model.Order;
 import com.tradepulse.tradepulse.model.OrderSide;
 import com.tradepulse.tradepulse.model.OrderStatus;
+import com.tradepulse.tradepulse.model.ProductType;
 import com.tradepulse.tradepulse.repository.HoldingRepository;
 import com.tradepulse.tradepulse.repository.OrderRepository;
 import org.bson.Document;
@@ -50,11 +51,12 @@ public class HoldingService {
             return holdingRepository.findByUserIdAndQuantityGreaterThanOrderBySymbolAsc(
                     userId, BigDecimal.ZERO);
         }
+
         return holdings;
     }
 
     private void reconcileFromFilledBuyOrders(String userId) {
-        Map<String, PositionTotals> totalsBySymbol = new LinkedHashMap<>();
+        Map<PositionKey, PositionTotals> totalsByPosition = new LinkedHashMap<>();
         List<Order> filledOrders = new ArrayList<>(
                 orderRepository.findByUserIdAndStatus(userId, OrderStatus.FILLED));
         filledOrders.sort(Comparator.comparing(
@@ -63,8 +65,9 @@ public class HoldingService {
 
         for (Order order : filledOrders) {
             BigDecimal quantity = filledQuantity(order);
-            PositionTotals totals = totalsBySymbol.computeIfAbsent(
-                    order.getSymbol(), ignored -> new PositionTotals());
+            PositionKey key = new PositionKey(order.getSymbol(), order.getProductType());
+            PositionTotals totals = totalsByPosition.computeIfAbsent(
+                    key, ignored -> new PositionTotals());
             if (order.getSide() == OrderSide.BUY) {
                 BigDecimal fillPrice = order.getExecutedPrice() == null
                         ? order.getPrice() : order.getExecutedPrice();
@@ -77,23 +80,27 @@ public class HoldingService {
                 totals.quantity = totals.quantity.subtract(soldQuantity);
                 totals.totalInvested = totals.totalInvested.subtract(averagePrice.multiply(soldQuantity));
             }
+
         }
 
-        for (Map.Entry<String, PositionTotals> entry : totalsBySymbol.entrySet()) {
+        for (Map.Entry<PositionKey, PositionTotals> entry : totalsByPosition.entrySet()) {
             PositionTotals totals = entry.getValue();
             if (totals.quantity.signum() <= 0) {
                 continue;
             }
             BigDecimal averageBuyPrice = totals.totalInvested.divide(
                     totals.quantity, 8, RoundingMode.HALF_UP);
-            Holding holding = holdingRepository.findByUserIdAndSymbol(userId, entry.getKey())
+            PositionKey key = entry.getKey();
+            Holding holding = holdingRepository.findByUserIdAndSymbolAndProductType(
+                            userId, key.symbol(), key.productType())
                     .orElseGet(() -> {
                         Holding newHolding = new Holding();
                         newHolding.setReservedQuantity(BigDecimal.ZERO);
                         return newHolding;
                     });
             holding.setUserId(userId);
-            holding.setSymbol(entry.getKey());
+            holding.setSymbol(key.symbol());
+            holding.setProductType(key.productType());
             holding.setQuantity(totals.quantity);
             holding.setTotalInvested(totals.totalInvested);
             holding.setAverageBuyPrice(averageBuyPrice);
@@ -102,7 +109,12 @@ public class HoldingService {
     }
 
     public void reserveSellShares(String userId, String symbol, BigDecimal quantity) {
-        if (holdingRepository.findByUserIdAndSymbol(userId, symbol).isEmpty()) {
+        reserveSellShares(userId, symbol, quantity, ProductType.DELIVERY);
+    }
+
+    public void reserveSellShares(String userId, String symbol, BigDecimal quantity,
+                                  ProductType productType) {
+        if (holdingRepository.findByUserIdAndSymbolAndProductType(userId, symbol, productType).isEmpty()) {
             reconcileFromFilledBuyOrders(userId);
         }
         Document freeQuantity = new Document("$subtract", List.<Object>of(
@@ -111,6 +123,7 @@ public class HoldingService {
         Document expression = new Document("$gte", List.<Object>of(freeQuantity, new Decimal128(quantity)));
         Query query = new BasicQuery(new Document("userId", userId)
                 .append("symbol", symbol)
+                .append("productType", productType.name())
                 .append("$expr", expression));
         Holding holding = mongoTemplate.findAndModify(
                 query,
@@ -126,6 +139,7 @@ public class HoldingService {
         var result = mongoTemplate.updateFirst(
                 Query.query(Criteria.where("userId").is(order.getUserId())
                         .and("symbol").is(order.getSymbol())
+                        .and("productType").is(order.getProductType())
                         .and("reservedQuantity").gte(order.getQuantity())),
                 new org.springframework.data.mongodb.core.query.Update()
                         .inc("reservedQuantity", order.getQuantity().negate()),
@@ -151,6 +165,7 @@ public class HoldingService {
                 .set("totalInvested").toValue(newInvested);
         Query query = Query.query(Criteria.where("userId").is(order.getUserId())
                 .and("symbol").is(order.getSymbol())
+                .and("productType").is(order.getProductType())
                 .and("quantity").gte(quantity)
                 .and("reservedQuantity").gte(quantity));
         Holding updated = mongoTemplate.findAndModify(
@@ -178,13 +193,23 @@ public class HoldingService {
                 .set("totalInvested").toValue(ArithmeticOperators.Add.valueOf(oldInvested).add(costBasis));
         Holding restored = mongoTemplate.findAndModify(
                 Query.query(Criteria.where("userId").is(order.getUserId())
-                        .and("symbol").is(order.getSymbol())),
+                        .and("symbol").is(order.getSymbol())
+                        .and("productType").is(order.getProductType())),
                 update,
                 FindAndModifyOptions.options().returnNew(true),
                 Holding.class);
         if (restored == null) {
             throw new IllegalStateException("Could not restore shares after failed sale settlement.");
         }
+    }
+
+    public void removeEmptyHolding(Order order) {
+        Query query = Query.query(Criteria.where("userId").is(order.getUserId())
+                .and("symbol").is(order.getSymbol())
+                .and("productType").is(order.getProductType())
+                .and("quantity").lte(BigDecimal.ZERO)
+                .and("reservedQuantity").lte(BigDecimal.ZERO));
+        mongoTemplate.remove(query, Holding.class);
     }
 
     public Holding recordBuyFill(Order order) {
@@ -201,10 +226,18 @@ public class HoldingService {
         AggregationUpdate update = AggregationUpdate.update()
                 .set("quantity").toValue(newQuantity)
                 .set("totalInvested").toValue(newInvested)
+                .set("productType").toValue(order.getProductType().name())
                 .set("averageBuyPrice").toValue(
                         ArithmeticOperators.Divide.valueOf(newInvested).divideBy(newQuantity));
+        if (order.getStopLossPrice() != null) {
+            update.set("stopLossPrice").toValue(order.getStopLossPrice());
+        }
+        if (order.getTargetPrice() != null) {
+            update.set("targetPrice").toValue(order.getTargetPrice());
+        }
         Query holdingQuery = Query.query(Criteria.where("userId").is(order.getUserId())
-                .and("symbol").is(order.getSymbol()));
+                .and("symbol").is(order.getSymbol())
+                .and("productType").is(order.getProductType()));
 
         try {
             return upsertHolding(holdingQuery, update, true);
@@ -239,5 +272,8 @@ public class HoldingService {
     private static class PositionTotals {
         private BigDecimal quantity = BigDecimal.ZERO;
         private BigDecimal totalInvested = BigDecimal.ZERO;
+    }
+
+    private record PositionKey(String symbol, ProductType productType) {
     }
 }

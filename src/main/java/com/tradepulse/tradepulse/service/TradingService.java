@@ -6,12 +6,16 @@ import com.tradepulse.tradepulse.model.Order;
 import com.tradepulse.tradepulse.model.OrderStatus;
 import com.tradepulse.tradepulse.model.OrderSide;
 import com.tradepulse.tradepulse.model.OrderType;
+import com.tradepulse.tradepulse.model.ProductType;
+import com.tradepulse.tradepulse.model.Exchange;
 import com.tradepulse.tradepulse.model.Wallet;
+import com.tradepulse.tradepulse.market.MarketDataProcessor;
 import com.tradepulse.tradepulse.repository.LedgerRecordRepository;
 import com.tradepulse.tradepulse.repository.OrderRepository;
 import com.tradepulse.tradepulse.repository.WalletRepository;
 import com.mongodb.client.result.UpdateResult;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
@@ -40,6 +44,26 @@ public class TradingService {
     private final OrderMatchingService orderMatchingService;
     private final HoldingService holdingService;
     private final SimpMessagingTemplate messagingTemplate;
+    private final MarketDataProcessor marketDataProcessor;
+
+    @Autowired
+    public TradingService(WalletRepository walletRepository,
+                          OrderRepository orderRepository,
+                          LedgerRecordRepository ledgerRecordRepository,
+                          MongoTemplate mongoTemplate,
+                          OrderMatchingService orderMatchingService,
+                          HoldingService holdingService,
+                          SimpMessagingTemplate messagingTemplate,
+                          MarketDataProcessor marketDataProcessor) {
+        this.walletRepository = walletRepository;
+        this.orderRepository = orderRepository;
+        this.ledgerRecordRepository = ledgerRecordRepository;
+        this.mongoTemplate = mongoTemplate;
+        this.orderMatchingService = orderMatchingService;
+        this.holdingService = holdingService;
+        this.messagingTemplate = messagingTemplate;
+        this.marketDataProcessor = marketDataProcessor;
+    }
 
     public TradingService(WalletRepository walletRepository,
                           OrderRepository orderRepository,
@@ -48,13 +72,8 @@ public class TradingService {
                           OrderMatchingService orderMatchingService,
                           HoldingService holdingService,
                           SimpMessagingTemplate messagingTemplate) {
-        this.walletRepository = walletRepository;
-        this.orderRepository = orderRepository;
-        this.ledgerRecordRepository = ledgerRecordRepository;
-        this.mongoTemplate = mongoTemplate;
-        this.orderMatchingService = orderMatchingService;
-        this.holdingService = holdingService;
-        this.messagingTemplate = messagingTemplate;
+        this(walletRepository, orderRepository, ledgerRecordRepository, mongoTemplate,
+                orderMatchingService, holdingService, messagingTemplate, null);
     }
 
     public Wallet getOrCreateWallet(String userId) {
@@ -177,9 +196,43 @@ public class TradingService {
     }
 
     public Order placeOrder(PlaceOrderRequest request) {
-        Wallet wallet = getOrCreateWallet(request.getUserId());
-        BigDecimal lockAmount = request.getPrice().multiply(request.getQuantity());
+        if (request == null || request.getUserId() == null || request.getUserId().isBlank()
+                || request.getSymbol() == null || request.getSymbol().isBlank()
+                || request.getSide() == null || request.getOrderType() == null
+                || request.getQuantity() == null || request.getQuantity().signum() <= 0) {
+            throw new InvalidOrderException("A valid user, symbol, side, order type, and positive quantity are required.");
+        }
         String symbol = request.getSymbol().trim().toUpperCase(Locale.ROOT);
+        Exchange exchange = request.getExchange();
+        if (marketDataProcessor != null) {
+            if (!marketDataProcessor.isTradable(symbol)) {
+                throw new InvalidOrderException("Unknown or non-tradable instrument: " + symbol);
+            }
+            Exchange instrumentExchange = marketDataProcessor.getExchange(symbol);
+            if (exchange != null && exchange != instrumentExchange) {
+                throw new InvalidOrderException("The selected exchange does not match " + symbol + ".");
+            }
+            exchange = instrumentExchange;
+            if (request.getOrderType() == OrderType.MARKET) {
+                BigDecimal livePrice = marketDataProcessor.getLatestPrice(symbol);
+                if (livePrice == null || livePrice.signum() <= 0) {
+                    throw new InvalidOrderException("No live price is available for " + symbol + ".");
+                }
+                request.setPrice(livePrice);
+            }
+        }
+        if (request.getPrice() == null || request.getPrice().signum() <= 0) {
+            throw new InvalidOrderException(
+                    request.getOrderType() == OrderType.LIMIT
+                            ? "A LIMIT order requires a positive limit price."
+                            : "A positive market price is not available.");
+        }
+        validateProtection(request);
+        BigDecimal normalizedPrice = request.getPrice().setScale(
+                symbol.startsWith("BINANCE:") ? 8 : 2, java.math.RoundingMode.HALF_UP);
+        request.setPrice(normalizedPrice);
+        BigDecimal lockAmount = normalizedPrice.multiply(request.getQuantity());
+        Wallet wallet = getOrCreateWallet(request.getUserId());
         String transactionGroupId = UUID.randomUUID().toString();
         Wallet updatedWallet = null;
         boolean sharesReserved = false;
@@ -187,7 +240,12 @@ public class TradingService {
         if (request.getSide() == OrderSide.BUY) {
             updatedWallet = lockFunds(wallet, lockAmount);
         } else {
-            holdingService.reserveSellShares(request.getUserId(), symbol, request.getQuantity());
+            if (request.getProductType() == ProductType.DELIVERY) {
+                holdingService.reserveSellShares(request.getUserId(), symbol, request.getQuantity());
+            } else {
+                holdingService.reserveSellShares(request.getUserId(), symbol, request.getQuantity(),
+                        request.getProductType());
+            }
             sharesReserved = true;
         }
 
@@ -211,6 +269,13 @@ public class TradingService {
                     BigDecimal.ZERO,
                     OrderStatus.PENDING,
                     now);
+            order.setProductType(request.getProductType() == null
+                    ? ProductType.DELIVERY : request.getProductType());
+            order.setStopLossPrice(request.getStopLossPrice());
+            order.setTargetPrice(request.getTargetPrice());
+            if (exchange != null) {
+                order.setExchange(exchange);
+            }
             savedOrder = orderRepository.save(order);
         } catch (RuntimeException failure) {
             if (updatedWallet != null) {
@@ -232,6 +297,110 @@ public class TradingService {
             return orderMatchingService.executeMarketOrder(savedOrder);
         }
         return savedOrder;
+    }
+
+    private void validateProtection(PlaceOrderRequest request) {
+        BigDecimal stopLoss = request.getStopLossPrice();
+        BigDecimal target = request.getTargetPrice();
+        if (stopLoss == null && target == null) {
+            return;
+        }
+        if (request.getSide() != OrderSide.BUY) {
+            throw new InvalidOrderException("Stop-loss and target protection can only be attached to a BUY order.");
+        }
+        if ((stopLoss != null && stopLoss.signum() <= 0)
+                || (target != null && target.signum() <= 0)) {
+            throw new InvalidOrderException("Stop-loss and target prices must be positive.");
+        }
+        BigDecimal referencePrice = request.getPrice();
+        if ((stopLoss != null && stopLoss.compareTo(referencePrice) >= 0)
+                || (target != null && target.compareTo(referencePrice) <= 0)
+                || (stopLoss != null && target != null && stopLoss.compareTo(target) >= 0)) {
+            throw new InvalidOrderException(
+                    "For a long position, stop-loss must be below and target above the order price.");
+        }
+    }
+
+    public Wallet addVirtualFunds(String userId, BigDecimal amount) {
+        if (amount == null || amount.signum() <= 0) {
+            throw new InvalidFundsException("Virtual funds must be a positive amount.");
+        }
+        BigDecimal normalizedAmount = amount.setScale(2, java.math.RoundingMode.HALF_UP);
+        if (normalizedAmount.signum() <= 0) {
+            throw new InvalidFundsException("Virtual funds must round to at least 0.01.");
+        }
+        Wallet wallet = getOrCreateWallet(userId);
+        Wallet updatedWallet = mongoTemplate.findAndModify(
+                Query.query(Criteria.where("_id").is(wallet.getId())),
+                new Update().inc("availableBalance", normalizedAmount),
+                FindAndModifyOptions.options().returnNew(true),
+                Wallet.class);
+        if (updatedWallet == null) {
+            throw new IllegalStateException("Could not add virtual funds to the wallet.");
+        }
+        try {
+            ledgerRecordRepository.save(new LedgerRecord(
+                    UUID.randomUUID().toString(), wallet.getId(), wallet.getId(),
+                    normalizedAmount, "VIRTUAL_FUNDS_ADD", Instant.now()));
+        } catch (RuntimeException failure) {
+            try {
+                var rollback = mongoTemplate.updateFirst(
+                        Query.query(Criteria.where("_id").is(wallet.getId())
+                                .and("availableBalance").gte(normalizedAmount)),
+                        new Update().inc("availableBalance", normalizedAmount.negate()),
+                        Wallet.class);
+                if (rollback.getModifiedCount() != 1) {
+                    throw new IllegalStateException("Could not reverse virtual funds after ledger failure.");
+                }
+            } catch (RuntimeException rollbackFailure) {
+                failure.addSuppressed(rollbackFailure);
+            }
+            throw failure;
+        }
+        return updatedWallet;
+    }
+
+    public Wallet resetPaperTradingAccount(String userId) {
+        for (Order order : orderRepository.findByUserIdAndStatus(userId, OrderStatus.PENDING)) {
+            cancelOrder(order.getId(), userId);
+        }
+
+        Wallet wallet = getOrCreateWallet(userId);
+        Wallet resetWallet = mongoTemplate.findAndModify(
+                Query.query(Criteria.where("_id").is(wallet.getId())
+                        .and("lockedBalance").is(BigDecimal.ZERO)),
+                new Update().set("availableBalance", INITIAL_BALANCE),
+                FindAndModifyOptions.options().returnNew(true),
+                Wallet.class);
+        if (resetWallet == null) {
+            throw new AccountConflictException("Cannot reset the account while funds remain reserved.");
+        }
+        BigDecimal adjustment = INITIAL_BALANCE.subtract(wallet.getAvailableBalance());
+        if (adjustment.signum() != 0) {
+            try {
+                ledgerRecordRepository.save(new LedgerRecord(
+                        UUID.randomUUID().toString(), wallet.getId(), wallet.getId(),
+                        adjustment.abs(), adjustment.signum() > 0
+                                ? "PAPER_ACCOUNT_RESET_CREDIT" : "PAPER_ACCOUNT_RESET_DEBIT",
+                        Instant.now()));
+            } catch (RuntimeException failure) {
+                try {
+                    var rollback = mongoTemplate.updateFirst(
+                            Query.query(Criteria.where("_id").is(wallet.getId())
+                                    .and("availableBalance").is(INITIAL_BALANCE)
+                                    .and("lockedBalance").is(BigDecimal.ZERO)),
+                            new Update().set("availableBalance", wallet.getAvailableBalance()),
+                            Wallet.class);
+                    if (rollback.getModifiedCount() != 1) {
+                        throw new IllegalStateException("Could not reverse account reset after ledger failure.");
+                    }
+                } catch (RuntimeException rollbackFailure) {
+                    failure.addSuppressed(rollbackFailure);
+                }
+                throw failure;
+            }
+        }
+        return resetWallet;
     }
 
     private Wallet lockFunds(Wallet wallet, BigDecimal amount) {

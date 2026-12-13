@@ -5,6 +5,7 @@ import com.tradepulse.tradepulse.model.Order;
 import com.tradepulse.tradepulse.model.OrderSide;
 import com.tradepulse.tradepulse.model.OrderStatus;
 import com.tradepulse.tradepulse.model.OrderType;
+import com.tradepulse.tradepulse.model.ProductType;
 import com.tradepulse.tradepulse.repository.HoldingRepository;
 import com.tradepulse.tradepulse.repository.OrderRepository;
 import com.tradepulse.tradepulse.service.HoldingService;
@@ -64,6 +65,7 @@ class HoldingServiceTest {
         assertTrue(update.contains("quantity"));
         assertTrue(update.contains("totalInvested"));
         assertTrue(update.contains("averageBuyPrice"));
+        assertTrue(update.contains("productType"));
         assertTrue(update.contains("$divide"));
         assertTrue(optionsCaptor.getValue().isUpsert());
     }
@@ -76,7 +78,8 @@ class HoldingServiceTest {
                 OrderStatus.FILLED, Instant.parse("2026-11-02T10:00:00Z"));
         when(orderRepository.findByUserIdAndStatus("demo-user", OrderStatus.FILLED))
                 .thenReturn(List.of(filledMarketBuy));
-        when(holdingRepository.findByUserIdAndSymbol("demo-user", "AAPL"))
+        when(holdingRepository.findByUserIdAndSymbolAndProductType(
+                "demo-user", "AAPL", ProductType.DELIVERY))
                 .thenReturn(Optional.empty());
         when(holdingRepository.save(any(Holding.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
@@ -147,5 +150,27 @@ class HoldingServiceTest {
         assertEquals(new BigDecimal("-30.00"), realized);
         assertEquals(BigDecimal.ZERO, updated.getQuantity());
         assertEquals(new BigDecimal("100.00"), updated.getAverageBuyPrice());
+    }
+
+    @Test
+    void intradayBuysArePersistedSeparatelyFromDeliveryHoldings() {
+        Holding intraday = new Holding("demo-user", "AAPL", BigDecimal.ONE,
+                new BigDecimal("100.00"), new BigDecimal("100.00"));
+        intraday.setProductType(ProductType.INTRADAY);
+        when(mongoTemplate.findAndModify(any(Query.class), any(AggregationUpdate.class),
+                any(FindAndModifyOptions.class), eq(Holding.class))).thenReturn(intraday);
+        Order order = new Order("demo-user", "AAPL", OrderSide.BUY, OrderType.MARKET,
+                new BigDecimal("100.00"), BigDecimal.ONE, BigDecimal.ONE,
+                OrderStatus.FILLED, Instant.parse("2026-11-02T10:00:00Z"));
+        order.setProductType(ProductType.INTRADAY);
+
+        Holding result = holdingService.recordBuyFill(order);
+
+        assertEquals(ProductType.INTRADAY, result.getProductType());
+        var queryCaptor = org.mockito.ArgumentCaptor.forClass(Query.class);
+        verify(mongoTemplate).findAndModify(queryCaptor.capture(), any(AggregationUpdate.class),
+                any(FindAndModifyOptions.class), eq(Holding.class));
+        assertEquals(ProductType.INTRADAY,
+                queryCaptor.getValue().getQueryObject().get("productType"));
     }
 }

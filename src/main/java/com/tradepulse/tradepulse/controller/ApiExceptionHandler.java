@@ -2,6 +2,9 @@ package com.tradepulse.tradepulse.controller;
 
 import com.tradepulse.tradepulse.service.InsufficientFundsException;
 import com.tradepulse.tradepulse.service.InsufficientSharesException;
+import com.tradepulse.tradepulse.service.InvalidFundsException;
+import com.tradepulse.tradepulse.service.InvalidOrderException;
+import com.tradepulse.tradepulse.service.AccountConflictException;
 import com.tradepulse.tradepulse.service.OrderCancellationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -21,8 +24,19 @@ public class ApiExceptionHandler {
                 .body(Map.of("error", exception.getMessage()));
     }
 
+    @ExceptionHandler(AccountConflictException.class)
+    public ResponseEntity<Map<String, String>> handleAccountConflict(AccountConflictException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(Map.of("error", exception.getMessage()));
+    }
+
     @ExceptionHandler(InsufficientSharesException.class)
     public ResponseEntity<Map<String, String>> handleInsufficientShares(InsufficientSharesException exception) {
+        return ResponseEntity.badRequest().body(Map.of("error", exception.getMessage()));
+    }
+
+    @ExceptionHandler({InvalidOrderException.class, InvalidFundsException.class, IllegalArgumentException.class})
+    public ResponseEntity<Map<String, String>> handleInvalidOperation(RuntimeException exception) {
         return ResponseEntity.badRequest().body(Map.of("error", exception.getMessage()));
     }
 

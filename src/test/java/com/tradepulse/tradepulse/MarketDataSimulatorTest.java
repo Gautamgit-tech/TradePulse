@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.HashSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -43,34 +44,22 @@ class MarketDataSimulatorTest {
 
         ArgumentCaptor<String> topicCaptor = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<Object> tickCaptor = ArgumentCaptor.forClass(Object.class);
-        verify(messagingTemplate, times(18)).convertAndSend(topicCaptor.capture(), tickCaptor.capture());
-        assertEquals(Set.of(
-                "/topic/ticks/AAPL",
-                "/topic/ticks/NVDA",
-                "/topic/ticks/MSFT",
-                "/topic/ticks/TSLA",
-                "/topic/ticks/AMZN",
-                "/topic/ticks/GOOGL",
-                "/topic/ticks/BINANCE:BTCUSDT",
-                "/topic/ticks/BINANCE:ETHUSDT",
-                "/topic/ticks/BINANCE:SOLUSDT",
-                "/topic/depth/AAPL",
-                "/topic/depth/NVDA",
-                "/topic/depth/MSFT",
-                "/topic/depth/TSLA",
-                "/topic/depth/AMZN",
-                "/topic/depth/GOOGL",
-                "/topic/depth/BINANCE:BTCUSDT",
-                "/topic/depth/BINANCE:ETHUSDT",
-                "/topic/depth/BINANCE:SOLUSDT"
-                ), Set.copyOf(topicCaptor.getAllValues()));
+        verify(messagingTemplate, times(39)).convertAndSend(topicCaptor.capture(), tickCaptor.capture());
+        Set<String> symbols = Set.of("AAPL", "NVDA", "MSFT", "TSLA", "AMZN", "GOOGL",
+                "BINANCE:BTCUSDT", "BINANCE:ETHUSDT", "BINANCE:SOLUSDT", "ZETWERK",
+                "SWIGGY", "SUZLON", "TATASTEEL", "RELIANCE", "INFY", "NIFTY",
+                "SENSEX", "BANKNIFTY");
 
+        Set<String> observedTicks = new HashSet<>();
+        Set<String> observedDepth = new HashSet<>();
+        int indexUpdates = 0;
         for (int index = 0; index < topicCaptor.getAllValues().size(); index++) {
             String topic = topicCaptor.getAllValues().get(index);
-            @SuppressWarnings("unchecked")
-            Map<String, Object> message = (Map<String, Object>) tickCaptor.getAllValues().get(index);
             if (topic.startsWith("/topic/ticks/")) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> message = (Map<String, Object>) tickCaptor.getAllValues().get(index);
                 String symbol = topic.substring("/topic/ticks/".length());
+                observedTicks.add(topic);
                 assertEquals(symbol, message.get("symbol"));
                 assertTrue(((BigDecimal) message.get("price")).signum() > 0);
                 assertTrue(((BigDecimal) message.get("open")).signum() > 0);
@@ -81,8 +70,11 @@ class MarketDataSimulatorTest {
                 assertTrue(((Number) message.get("volume")).longValue() >= tickVolume);
                 assertTrue(((Number) message.get("barTime")).longValue() % 60 == 0);
                 verify(orderMatchingService).matchPendingOrders(eq(symbol), any(BigDecimal.class));
-            } else {
+            } else if (topic.startsWith("/topic/depth/")) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> message = (Map<String, Object>) tickCaptor.getAllValues().get(index);
                 String symbol = topic.substring("/topic/depth/".length());
+                observedDepth.add(topic);
                 assertEquals(symbol, message.get("symbol"));
                 @SuppressWarnings("unchecked")
                 List<Map<String, Object>> bids = (List<Map<String, Object>>) message.get("bids");
@@ -110,18 +102,35 @@ class MarketDataSimulatorTest {
                 }
                 assertEquals(bidTotal, ((Number) message.get("totalBuyQuantity")).longValue());
                 assertEquals(askTotal, ((Number) message.get("totalSellQuantity")).longValue());
+            } else {
+                assertEquals("/topic/indices", topic);
+                assertEquals(3, ((List<?>) tickCaptor.getAllValues().get(index)).size());
+                indexUpdates++;
             }
         }
+        assertEquals(symbols.stream().map(symbol -> "/topic/ticks/" + symbol)
+                .collect(java.util.stream.Collectors.toSet()), observedTicks);
+        assertEquals(symbols.stream().map(symbol -> "/topic/depth/" + symbol)
+                .collect(java.util.stream.Collectors.toSet()), observedDepth);
+        assertEquals(3, indexUpdates);
+        assertEquals(18, marketDataProcessor.getMarketQuotes().size());
     }
 
     @Test
-    void retainsOneMinuteCandlesAndCapsHistoryAt150Entries() {
-        Instant firstMinute = Instant.parse("2026-11-04T10:00:00Z");
-        marketDataProcessor.processTick("AAPL", new BigDecimal("100.00"), 10, firstMinute);
-        marketDataProcessor.processTick("AAPL", new BigDecimal("105.00"), 20, firstMinute.plusSeconds(30));
-        marketDataProcessor.processTick("AAPL", new BigDecimal("98.00"), 30, firstMinute.plusSeconds(59));
+    void seedsHistoryAndRetainsLast200OneMinuteCandles() {
+        assertEquals(200, marketDataProcessor.getRecentCandles("AAPL", "1m").size());
+        assertEquals(200, marketDataProcessor.getRecentCandles("AAPL", "5m").size());
+        assertEquals(200, marketDataProcessor.getRecentCandles("AAPL", "1D").size());
 
-        var firstCandle = marketDataProcessor.getRecentCandles("AAPL").get(0);
+        SimpMessagingTemplate freshMessaging = mock(SimpMessagingTemplate.class);
+        OrderMatchingService freshMatching = mock(OrderMatchingService.class);
+        MarketDataProcessor freshProcessor = new MarketDataProcessor(freshMessaging, freshMatching);
+        Instant firstMinute = Instant.parse("2026-11-04T10:00:00Z");
+        freshProcessor.processTick("AAPL", new BigDecimal("100.00"), 10, firstMinute);
+        freshProcessor.processTick("AAPL", new BigDecimal("105.00"), 20, firstMinute.plusSeconds(30));
+        freshProcessor.processTick("AAPL", new BigDecimal("98.00"), 30, firstMinute.plusSeconds(59));
+
+        var firstCandle = freshProcessor.getRecentCandles("AAPL").get(0);
         assertEquals(firstMinute.getEpochSecond(), firstCandle.time());
         assertEquals(new BigDecimal("100.00"), firstCandle.open());
         assertEquals(new BigDecimal("105.00"), firstCandle.high());
@@ -129,14 +138,35 @@ class MarketDataSimulatorTest {
         assertEquals(new BigDecimal("98.00"), firstCandle.close());
         assertEquals(60, firstCandle.volume());
 
-        for (int minute = 1; minute <= 150; minute++) {
-            marketDataProcessor.processTick("AAPL", new BigDecimal("100.00"), 1,
+        for (int minute = 1; minute <= 250; minute++) {
+            freshProcessor.processTick("AAPL", new BigDecimal("100.00"), 1,
                     firstMinute.plusSeconds(minute * 60L));
         }
-        var retainedCandles = marketDataProcessor.getRecentCandles("AAPL");
-        assertEquals(150, retainedCandles.size());
-        assertEquals(firstMinute.plusSeconds(60).getEpochSecond(), retainedCandles.get(0).time());
-        assertEquals(firstMinute.plusSeconds(150 * 60L).getEpochSecond(),
+        var retainedCandles = freshProcessor.getRecentCandles("AAPL");
+        assertEquals(200, retainedCandles.size());
+        assertEquals(firstMinute.plusSeconds(51 * 60L).getEpochSecond(), retainedCandles.get(0).time());
+        assertEquals(firstMinute.plusSeconds(250 * 60L).getEpochSecond(),
                 retainedCandles.get(retainedCandles.size() - 1).time());
+    }
+
+    @Test
+    void aggregatesOneMinuteFiveMinuteAndDailyBars() {
+        MarketDataProcessor processor = new MarketDataProcessor(
+                mock(SimpMessagingTemplate.class), mock(OrderMatchingService.class));
+        Instant start = Instant.parse("2026-11-04T10:00:00Z");
+        processor.processTick("TEST", new BigDecimal("100.00"), 10, start);
+        processor.processTick("TEST", new BigDecimal("101.00"), 20, start.plusSeconds(60));
+        processor.processTick("TEST", new BigDecimal("102.00"), 30, start.plusSeconds(300));
+        processor.processTick("TEST", new BigDecimal("99.00"), 40, start.plusSeconds(86_400));
+
+        assertEquals(4, processor.getRecentCandles("TEST", "1m").size());
+        assertEquals(3, processor.getRecentCandles("TEST", "5m").size());
+        var firstDailyBar = processor.getRecentCandles("TEST", "1D").get(0);
+        assertEquals(2, processor.getRecentCandles("TEST", "1D").size());
+        assertEquals(new BigDecimal("100.00"), firstDailyBar.open());
+        assertEquals(new BigDecimal("102.00"), firstDailyBar.high());
+        assertEquals(new BigDecimal("100.00"), firstDailyBar.low());
+        assertEquals(new BigDecimal("102.00"), firstDailyBar.close());
+        assertEquals(60, firstDailyBar.volume());
     }
 }

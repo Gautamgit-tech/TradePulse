@@ -38,6 +38,11 @@ class SecurityIntegrationTest {
         mockMvc.perform(get("/api/orders/any-user")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/holdings/any-user")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/auth/me")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/market/quotes")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/portfolio")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/watchlist")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/analytics/summary")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/analytics/leaderboard")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/future-endpoint")).andExpect(status().isUnauthorized());
     }
 
@@ -74,6 +79,7 @@ class SecurityIntegrationTest {
     void expandedMarketSymbolCatalogIsPublic() throws Exception {
         mockMvc.perform(get("/api/market/symbols"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(9));
+                .andExpect(jsonPath("$.length()").value(18))
+                .andExpect(jsonPath("$[6].symbol").value("ZETWERK"));
     }
 }

@@ -3,22 +3,33 @@ package com.tradepulse.tradepulse.model;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.annotation.Transient;
 import org.springframework.data.mongodb.core.index.CompoundIndex;
+import org.springframework.data.mongodb.core.index.CompoundIndexes;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.math.BigDecimal;
 
 @Document(collection = "holdings")
-@CompoundIndex(name = "user_symbol_unique", def = "{'userId': 1, 'symbol': 1}", unique = true)
+@CompoundIndexes({
+        @CompoundIndex(name = "user_symbol_product_unique",
+                def = "{'userId': 1, 'symbol': 1, 'productType': 1}", unique = true),
+        @CompoundIndex(name = "symbol_protected_holdings",
+                def = "{'symbol': 1, 'quantity': 1, 'protectionTriggered': 1}")
+})
 public class Holding {
 
     @Id
     private String id;
     private String userId;
     private String symbol;
+    private String companyName;
+    private ProductType productType = ProductType.DELIVERY;
     private BigDecimal quantity;
     private BigDecimal reservedQuantity;
     private BigDecimal averageBuyPrice;
     private BigDecimal totalInvested;
+    private BigDecimal stopLossPrice;
+    private BigDecimal targetPrice;
+    private boolean protectionTriggered;
 
     public Holding() {
     }
@@ -56,6 +67,22 @@ public class Holding {
         this.symbol = symbol;
     }
 
+    public String getCompanyName() {
+        return companyName;
+    }
+
+    public void setCompanyName(String companyName) {
+        this.companyName = companyName;
+    }
+
+    public ProductType getProductType() {
+        return productType == null ? ProductType.DELIVERY : productType;
+    }
+
+    public void setProductType(ProductType productType) {
+        this.productType = productType;
+    }
+
     public BigDecimal getQuantity() {
         return quantity;
     }
@@ -91,5 +118,29 @@ public class Holding {
 
     public void setTotalInvested(BigDecimal totalInvested) {
         this.totalInvested = totalInvested;
+    }
+
+    public BigDecimal getStopLossPrice() {
+        return stopLossPrice;
+    }
+
+    public void setStopLossPrice(BigDecimal stopLossPrice) {
+        this.stopLossPrice = stopLossPrice;
+    }
+
+    public BigDecimal getTargetPrice() {
+        return targetPrice;
+    }
+
+    public void setTargetPrice(BigDecimal targetPrice) {
+        this.targetPrice = targetPrice;
+    }
+
+    public boolean isProtectionTriggered() {
+        return protectionTriggered;
+    }
+
+    public void setProtectionTriggered(boolean protectionTriggered) {
+        this.protectionTriggered = protectionTriggered;
     }
 }

@@ -12,7 +12,11 @@ import java.time.Instant;
 @CompoundIndexes({
         @CompoundIndex(name = "user_orders_by_time", def = "{'userId': 1, 'createdAt': -1}"),
         @CompoundIndex(name = "pending_orders_by_price",
-                def = "{'symbol': 1, 'side': 1, 'status': 1, 'price': 1, 'createdAt': 1}")
+                def = "{'symbol': 1, 'side': 1, 'status': 1, 'price': 1, 'createdAt': 1}"),
+        @CompoundIndex(name = "user_orders_by_status",
+                def = "{'userId': 1, 'status': 1, 'createdAt': -1}"),
+        @CompoundIndex(name = "user_open_sells",
+                def = "{'userId': 1, 'symbol': 1, 'productType': 1, 'side': 1, 'status': 1}")
 })
 public class Order {
 
@@ -20,9 +24,13 @@ public class Order {
     private String id;
     private String userId;
     private String symbol;
+    private Exchange exchange = Exchange.BSE;
     private OrderSide side;
+    private ProductType productType = ProductType.DELIVERY;
     private OrderType orderType;
     private BigDecimal price;
+    private BigDecimal stopLossPrice;
+    private BigDecimal targetPrice;
     private BigDecimal quantity;
     private BigDecimal filledQuantity;
     private BigDecimal executedPrice;
@@ -73,12 +81,28 @@ public class Order {
         this.symbol = symbol;
     }
 
+    public Exchange getExchange() {
+        return exchange == null ? Exchange.BSE : exchange;
+    }
+
+    public void setExchange(Exchange exchange) {
+        this.exchange = exchange;
+    }
+
     public OrderSide getSide() {
         return side;
     }
 
     public void setSide(OrderSide side) {
         this.side = side;
+    }
+
+    public ProductType getProductType() {
+        return productType == null ? ProductType.DELIVERY : productType;
+    }
+
+    public void setProductType(ProductType productType) {
+        this.productType = productType;
     }
 
     public OrderType getOrderType() {
@@ -95,6 +119,22 @@ public class Order {
 
     public void setPrice(BigDecimal price) {
         this.price = price;
+    }
+
+    public BigDecimal getStopLossPrice() {
+        return stopLossPrice;
+    }
+
+    public void setStopLossPrice(BigDecimal stopLossPrice) {
+        this.stopLossPrice = stopLossPrice;
+    }
+
+    public BigDecimal getTargetPrice() {
+        return targetPrice;
+    }
+
+    public void setTargetPrice(BigDecimal targetPrice) {
+        this.targetPrice = targetPrice;
     }
 
     public BigDecimal getQuantity() {
@@ -151,6 +191,10 @@ public class Order {
 
     public void setCreatedAt(Instant createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public Instant getTimestamp() {
+        return createdAt;
     }
 
     public Instant getFilledAt() {

@@ -20,6 +20,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -88,5 +89,25 @@ class AuthServiceTest {
                         "Test Trader", "trader@example.com", "password-123")));
 
         assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+    }
+
+    @Test
+    void guestLoginCreatesAnIndependentWalletAndJwtIdentity() {
+        when(passwordEncoder.encode(anyString())).thenReturn("guest-password-hash");
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
+            User saved = invocation.getArgument(0);
+            saved.setId("guest-user-1");
+            return saved;
+        });
+        when(tradingService.getOrCreateWallet("guest-user-1")).thenReturn(
+                new Wallet("guest-user-1", "INR", new BigDecimal("100000.00"), BigDecimal.ZERO));
+        when(jwtService.generateToken(any(User.class))).thenReturn("guest.jwt.token");
+
+        var response = authService.guestLogin();
+
+        assertEquals("guest.jwt.token", response.token());
+        assertEquals("guest-user-1", response.user().id());
+        assertEquals(new BigDecimal("100000.00"), response.user().availableCash());
+        verify(tradingService).getOrCreateWallet("guest-user-1");
     }
 }
