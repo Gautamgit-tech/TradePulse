@@ -2,8 +2,6 @@ package com.tradepulse.tradepulse.security;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpMethod;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -27,22 +25,16 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .cors(Customizer.withDefaults())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .anonymous(anonymous -> anonymous
+                        .principal(DemoIdentity.USER_ID)
+                        .authorities("ROLE_USER"))
                 .authorizeHttpRequests(authorize -> authorize
-                        .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/api/auth/me", "/api/v1/auth/me").authenticated()
-                        .requestMatchers("/api/auth/register", "/api/auth/login", "/api/auth/guest",
-                                "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/guest",
-                                "/api/market/symbols",
-                                "/api/market/candles",
-                                "/api/market-data/status",
-                                "/ws-market", "/ws-market/**",
-                                "/", "/index.html", "/favicon.ico",
+                        .requestMatchers("/", "/index.html", "/tradepulse.css", "/pwa.js", "/sw.js",
+                                "/manifest.webmanifest", "/icons/**", "/.well-known/**",
+                                "/api/**", "/ws", "/ws/**", "/ws-market", "/ws-market/**",
+                                "/favicon.ico",
                                 "/static/**", "/css/**", "/js/**").permitAll()
-                        .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll())
-                .exceptionHandling(exceptions -> exceptions
-                        .authenticationEntryPoint((request, response, exception) ->
-                                response.sendError(HttpStatus.UNAUTHORIZED.value(), "Authentication required.")))
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
     }

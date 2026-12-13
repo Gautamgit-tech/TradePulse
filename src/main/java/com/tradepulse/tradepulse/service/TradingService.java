@@ -13,14 +13,18 @@ import com.tradepulse.tradepulse.market.MarketDataProcessor;
 import com.tradepulse.tradepulse.repository.LedgerRecordRepository;
 import com.tradepulse.tradepulse.repository.OrderRepository;
 import com.tradepulse.tradepulse.repository.WalletRepository;
+import com.tradepulse.tradepulse.security.DemoIdentity;
 import com.mongodb.client.result.UpdateResult;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 
@@ -34,6 +38,7 @@ import java.util.UUID;
 @Service
 public class TradingService {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(TradingService.class);
     private static final String DEFAULT_CURRENCY = "INR";
     private static final BigDecimal INITIAL_BALANCE = new BigDecimal("100000.00");
 
@@ -45,6 +50,7 @@ public class TradingService {
     private final HoldingService holdingService;
     private final SimpMessagingTemplate messagingTemplate;
     private final MarketDataProcessor marketDataProcessor;
+    private final DemoAccountFallback demoAccountFallback;
 
     @Autowired
     public TradingService(WalletRepository walletRepository,
@@ -54,7 +60,8 @@ public class TradingService {
                           OrderMatchingService orderMatchingService,
                           HoldingService holdingService,
                           SimpMessagingTemplate messagingTemplate,
-                          MarketDataProcessor marketDataProcessor) {
+                          MarketDataProcessor marketDataProcessor,
+                          DemoAccountFallback demoAccountFallback) {
         this.walletRepository = walletRepository;
         this.orderRepository = orderRepository;
         this.ledgerRecordRepository = ledgerRecordRepository;
@@ -63,6 +70,20 @@ public class TradingService {
         this.holdingService = holdingService;
         this.messagingTemplate = messagingTemplate;
         this.marketDataProcessor = marketDataProcessor;
+        this.demoAccountFallback = demoAccountFallback;
+    }
+
+    public TradingService(WalletRepository walletRepository,
+                          OrderRepository orderRepository,
+                          LedgerRecordRepository ledgerRecordRepository,
+                          MongoTemplate mongoTemplate,
+                          OrderMatchingService orderMatchingService,
+                          HoldingService holdingService,
+                          SimpMessagingTemplate messagingTemplate,
+                          MarketDataProcessor marketDataProcessor) {
+        this(walletRepository, orderRepository, ledgerRecordRepository, mongoTemplate,
+                orderMatchingService, holdingService, messagingTemplate, marketDataProcessor,
+                new DemoAccountFallback());
     }
 
     public TradingService(WalletRepository walletRepository,
@@ -73,19 +94,40 @@ public class TradingService {
                           HoldingService holdingService,
                           SimpMessagingTemplate messagingTemplate) {
         this(walletRepository, orderRepository, ledgerRecordRepository, mongoTemplate,
-                orderMatchingService, holdingService, messagingTemplate, null);
+                orderMatchingService, holdingService, messagingTemplate, null,
+                new DemoAccountFallback());
     }
 
     public Wallet getOrCreateWallet(String userId) {
-        return walletRepository.findByUserIdAndCurrency(userId, DEFAULT_CURRENCY)
-                .orElseGet(() -> createDefaultWallet(userId));
+        String normalizedUserId = DemoIdentity.normalizeUserId(userId);
+        if (demoAccountFallback.isActive(normalizedUserId)) {
+            return demoAccountFallback.getWallet(normalizedUserId);
+        }
+        try {
+            Wallet wallet = walletRepository.findByUserIdAndCurrency(normalizedUserId, DEFAULT_CURRENCY)
+                    .orElseGet(() -> createDefaultWallet(normalizedUserId));
+            demoAccountFallback.rememberWallet(normalizedUserId, wallet);
+            return wallet;
+        } catch (DataAccessException exception) {
+            return activateDemoFallback(normalizedUserId, exception);
+        }
     }
 
     public List<Order> getRecentOrders(String userId) {
-        return orderRepository.findTop100ByUserIdOrderByCreatedAtDesc(userId);
+        userId = DemoIdentity.normalizeUserId(userId);
+        if (demoAccountFallback.isActive(userId)) {
+            return demoAccountFallback.getOrders(userId);
+        }
+        try {
+            return orderRepository.findTop100ByUserIdOrderByCreatedAtDesc(userId);
+        } catch (DataAccessException exception) {
+            activateDemoFallback(userId, exception);
+            return demoAccountFallback.getOrders(userId);
+        }
     }
 
     public Order cancelOrder(String orderId, String userId) {
+        userId = DemoIdentity.normalizeUserId(userId);
         Order existingOrder = orderRepository.findById(orderId)
                 .orElseThrow(() -> new OrderCancellationException("Order not found", true));
         if (!Objects.equals(existingOrder.getUserId(), userId)) {
@@ -196,8 +238,12 @@ public class TradingService {
     }
 
     public Order placeOrder(PlaceOrderRequest request) {
-        if (request == null || request.getUserId() == null || request.getUserId().isBlank()
-                || request.getSymbol() == null || request.getSymbol().isBlank()
+        if (request == null) {
+            throw new InvalidOrderException(
+                    "A valid user, symbol, side, order type, and positive quantity are required.");
+        }
+        request.setUserId(DemoIdentity.normalizeUserId(request.getUserId()));
+        if (request.getSymbol() == null || request.getSymbol().isBlank()
                 || request.getSide() == null || request.getOrderType() == null
                 || request.getQuantity() == null || request.getQuantity().signum() <= 0) {
             throw new InvalidOrderException("A valid user, symbol, side, order type, and positive quantity are required.");
@@ -322,6 +368,7 @@ public class TradingService {
     }
 
     public Wallet addVirtualFunds(String userId, BigDecimal amount) {
+        userId = DemoIdentity.normalizeUserId(userId);
         if (amount == null || amount.signum() <= 0) {
             throw new InvalidFundsException("Virtual funds must be a positive amount.");
         }
@@ -329,15 +376,28 @@ public class TradingService {
         if (normalizedAmount.signum() <= 0) {
             throw new InvalidFundsException("Virtual funds must round to at least 0.01.");
         }
+        if (demoAccountFallback.isActive(userId)) {
+            return demoAccountFallback.addFunds(userId, normalizedAmount);
+        }
         Wallet wallet = getOrCreateWallet(userId);
-        Wallet updatedWallet = mongoTemplate.findAndModify(
-                Query.query(Criteria.where("_id").is(wallet.getId())),
-                new Update().inc("availableBalance", normalizedAmount),
-                FindAndModifyOptions.options().returnNew(true),
-                Wallet.class);
+        if (demoAccountFallback.isActive(userId)) {
+            return demoAccountFallback.addFunds(userId, normalizedAmount);
+        }
+        Wallet updatedWallet;
+        try {
+            updatedWallet = mongoTemplate.findAndModify(
+                    Query.query(Criteria.where("_id").is(wallet.getId())),
+                    new Update().inc("availableBalance", normalizedAmount),
+                    FindAndModifyOptions.options().returnNew(true),
+                    Wallet.class);
+        } catch (DataAccessException exception) {
+            activateDemoFallback(userId, exception);
+            return demoAccountFallback.addFunds(userId, normalizedAmount);
+        }
         if (updatedWallet == null) {
             throw new IllegalStateException("Could not add virtual funds to the wallet.");
         }
+        demoAccountFallback.rememberWallet(userId, updatedWallet);
         try {
             ledgerRecordRepository.save(new LedgerRecord(
                     UUID.randomUUID().toString(), wallet.getId(), wallet.getId(),
@@ -360,7 +420,18 @@ public class TradingService {
         return updatedWallet;
     }
 
+    private Wallet activateDemoFallback(String userId, DataAccessException cause) {
+        if (!DemoIdentity.USER_ID.equals(userId)) {
+            throw cause;
+        }
+        if (demoAccountFallback.activate(userId)) {
+            LOGGER.warn("MongoDB is unavailable; using the in-memory demo account for this process.", cause);
+        }
+        return demoAccountFallback.getWallet(userId);
+    }
+
     public Wallet resetPaperTradingAccount(String userId) {
+        userId = DemoIdentity.normalizeUserId(userId);
         for (Order order : orderRepository.findByUserIdAndStatus(userId, OrderStatus.PENDING)) {
             cancelOrder(order.getId(), userId);
         }

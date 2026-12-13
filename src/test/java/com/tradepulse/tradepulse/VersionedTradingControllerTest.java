@@ -53,7 +53,7 @@ class VersionedTradingControllerTest {
                 new MarketDataProcessor.MarketQuote("INFY", "Infosys", Exchange.NSE,
                         new BigDecimal("1760.00"), new BigDecimal("1750.00"),
                         new BigDecimal("10.00"), new BigDecimal("0.57"), true)));
-        when(marketDataProcessor.getRecentCandles("BINANCE:BTCUSDT", "5m")).thenReturn(List.of(
+        when(marketDataProcessor.getRecentCandles("BINANCE:BTCUSDT", "1W")).thenReturn(List.of(
                 new MarketDataProcessor.MarketCandle(1_700_000_000L,
                         new BigDecimal("1"), new BigDecimal("2"), new BigDecimal("0.5"),
                         new BigDecimal("1.5"), 100)));
@@ -63,7 +63,7 @@ class VersionedTradingControllerTest {
                 .andExpect(jsonPath("$[0].symbol").value("INFY"))
                 .andExpect(jsonPath("$[0].changePercent").value(0.57));
         mockMvc.perform(get("/api/v1/market/candles/BINANCE:BTCUSDT")
-                        .param("timeframe", "5m"))
+                        .param("timeframe", "1W"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].time").value(1_700_000_000L))
                 .andExpect(jsonPath("$[0].volume").value(100));
@@ -111,11 +111,17 @@ class VersionedTradingControllerTest {
                         .contentType("application/json")
                         .content("{\"amount\":2500.00}"))
                 .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/portfolio/funds")
+                        .principal(() -> "trader-1")
+                        .contentType("application/json")
+                        .content("{\"amount\":2500.00}"))
+                .andExpect(status().isOk());
         mockMvc.perform(post("/api/v1/account/reset")
                         .principal(() -> "trader-1"))
                 .andExpect(status().isOk());
 
-        verify(tradingService).addVirtualFunds("trader-1", new BigDecimal("2500.00"));
+        verify(tradingService, org.mockito.Mockito.times(2))
+                .addVirtualFunds("trader-1", new BigDecimal("2500.00"));
         verify(tradingService).resetPaperTradingAccount("trader-1");
     }
 }

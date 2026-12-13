@@ -2,6 +2,7 @@ package com.tradepulse.tradepulse.controller;
 
 import com.tradepulse.tradepulse.dto.WatchlistUpdateRequest;
 import com.tradepulse.tradepulse.model.Watchlist;
+import com.tradepulse.tradepulse.security.DemoIdentity;
 import com.tradepulse.tradepulse.service.WatchlistService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,11 +25,11 @@ public class WatchlistController {
 
     @GetMapping
     public Watchlist getWatchlist(Principal principal) {
-        return watchlistService.getForUser(principal.getName());
+        return watchlistService.getForUser(DemoIdentity.fromPrincipal(principal));
     }
 
     @PutMapping
     public Watchlist updateWatchlist(@Valid @RequestBody WatchlistUpdateRequest request, Principal principal) {
-        return watchlistService.updateForUser(principal.getName(), request.symbols());
+        return watchlistService.updateForUser(DemoIdentity.fromPrincipal(principal), request.symbols());
     }
 }

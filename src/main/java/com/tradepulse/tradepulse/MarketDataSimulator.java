@@ -27,21 +27,14 @@ public class MarketDataSimulator implements MarketDataProvider {
 
     public MarketDataSimulator(MarketDataProcessor marketDataProcessor) {
         this.marketDataProcessor = marketDataProcessor;
-        currentPrices.put("AAPL", new BigDecimal("2475.00"));
-        currentPrices.put("NVDA", new BigDecimal("1180.00"));
-        currentPrices.put("MSFT", new BigDecimal("820.00"));
-        currentPrices.put("TSLA", new BigDecimal("245.00"));
-        currentPrices.put("AMZN", new BigDecimal("185.00"));
-        currentPrices.put("GOOGL", new BigDecimal("175.00"));
+        currentPrices.put("RELIANCE", new BigDecimal("1420.00"));
+        currentPrices.put("TCS", new BigDecimal("4100.00"));
+        currentPrices.put("HDFCBANK", new BigDecimal("1700.00"));
+        currentPrices.put("INFY", new BigDecimal("1760.00"));
+        currentPrices.put("TATAMOTORS", new BigDecimal("680.00"));
+        currentPrices.put("SUZLON", new BigDecimal("58.00"));
         currentPrices.put("BINANCE:BTCUSDT", new BigDecimal("60000.00000000"));
         currentPrices.put("BINANCE:ETHUSDT", new BigDecimal("3000.00000000"));
-        currentPrices.put("BINANCE:SOLUSDT", new BigDecimal("150.00000000"));
-        currentPrices.put("ZETWERK", new BigDecimal("820.00"));
-        currentPrices.put("SWIGGY", new BigDecimal("410.00"));
-        currentPrices.put("SUZLON", new BigDecimal("58.00"));
-        currentPrices.put("TATASTEEL", new BigDecimal("158.00"));
-        currentPrices.put("RELIANCE", new BigDecimal("1420.00"));
-        currentPrices.put("INFY", new BigDecimal("1760.00"));
         currentPrices.put("NIFTY", new BigDecimal("24500.00"));
         currentPrices.put("SENSEX", new BigDecimal("80500.00"));
         currentPrices.put("BANKNIFTY", new BigDecimal("52000.00"));
@@ -128,7 +121,7 @@ public class MarketDataSimulator implements MarketDataProvider {
 
     private boolean isIndianStock(String symbol) {
         return switch (symbol) {
-            case "ZETWERK", "SWIGGY", "SUZLON", "TATASTEEL", "RELIANCE", "INFY" -> true;
+            case "RELIANCE", "TCS", "HDFCBANK", "INFY", "TATAMOTORS", "SUZLON" -> true;
             default -> false;
         };
     }
@@ -142,24 +135,17 @@ public class MarketDataSimulator implements MarketDataProvider {
 
     private String instrumentName(String symbol) {
         return switch (symbol) {
-            case "ZETWERK" -> "Zetwerk";
-            case "SWIGGY" -> "Swiggy";
-            case "SUZLON" -> "Suzlon Energy";
-            case "TATASTEEL" -> "Tata Steel";
             case "RELIANCE" -> "Reliance Industries";
+            case "TCS" -> "Tata Consultancy Services";
+            case "HDFCBANK" -> "HDFC Bank";
             case "INFY" -> "Infosys";
+            case "TATAMOTORS" -> "Tata Motors";
+            case "SUZLON" -> "Suzlon Energy";
             case "NIFTY" -> "NIFTY 50";
             case "SENSEX" -> "SENSEX";
             case "BANKNIFTY" -> "NIFTY Bank";
             case "BINANCE:BTCUSDT" -> "Bitcoin / Tether";
             case "BINANCE:ETHUSDT" -> "Ethereum / Tether";
-            case "BINANCE:SOLUSDT" -> "Solana / Tether";
-            case "AAPL" -> "Apple";
-            case "NVDA" -> "NVIDIA";
-            case "MSFT" -> "Microsoft";
-            case "TSLA" -> "Tesla";
-            case "AMZN" -> "Amazon";
-            case "GOOGL" -> "Alphabet";
             default -> symbol;
         };
     }

@@ -29,7 +29,7 @@ public class MarketDataConfig {
             MarketDataProcessor marketDataProcessor,
             @Value("${tradepulse.market-data.provider:simulator}") String configuredProvider,
             @Value("${tradepulse.market-data.finnhub-api-key:}") String apiKey,
-            @Value("${tradepulse.market-data.symbols:AAPL,NVDA,MSFT,TSLA,AMZN,GOOGL,BINANCE:BTCUSDT,BINANCE:ETHUSDT,BINANCE:SOLUSDT}") String symbols) {
+            @Value("${tradepulse.market-data.symbols:RELIANCE,TCS,HDFCBANK,INFY,TATAMOTORS,SUZLON,NIFTY,SENSEX,BANKNIFTY,BINANCE:BTCUSDT,BINANCE:ETHUSDT}") String symbols) {
         if ("finnhub".equalsIgnoreCase(configuredProvider) && hasFinnhubApiKey(apiKey)) {
             LOGGER.info("Starting Finnhub market data provider with simulator fallback.");
             return new FinnhubMarketDataProvider(

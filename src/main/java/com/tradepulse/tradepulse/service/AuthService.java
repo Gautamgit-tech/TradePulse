@@ -7,6 +7,7 @@ import com.tradepulse.tradepulse.dto.UserProfileResponse;
 import com.tradepulse.tradepulse.model.User;
 import com.tradepulse.tradepulse.model.Wallet;
 import com.tradepulse.tradepulse.repository.UserRepository;
+import com.tradepulse.tradepulse.security.DemoIdentity;
 import com.tradepulse.tradepulse.security.JwtService;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -93,6 +94,11 @@ public class AuthService {
     }
 
     public UserProfileResponse getProfile(String userId) {
+        if (DemoIdentity.USER_ID.equals(userId)) {
+            Wallet wallet = tradingService.getOrCreateWallet(userId);
+            return new UserProfileResponse(userId, "demo@tradepulse.local",
+                    "Demo Trader", wallet.getAvailableBalance());
+        }
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User account not found."));
         return profile(user, tradingService.getOrCreateWallet(userId));

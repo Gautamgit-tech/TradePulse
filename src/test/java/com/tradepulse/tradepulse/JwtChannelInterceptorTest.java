@@ -50,6 +50,16 @@ class JwtChannelInterceptorTest {
     }
 
     @Test
+    void anonymousConnectUsesTheDemoIdentity() {
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.CONNECT);
+
+        interceptor.preSend(createMessage(accessor), channel);
+
+        assertNotNull(accessor.getUser());
+        assertTrue(accessor.getUser().getName().equals("demo-user"));
+    }
+
+    @Test
     void authenticatedUserCanSubscribeToOwnOrderUpdates() {
         StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
         accessor.setDestination("/topic/orders/user-123");
@@ -92,6 +102,15 @@ class JwtChannelInterceptorTest {
         accessor.setDestination("/topic/ticks/AAPL");
 
         interceptor.preSend(createMessage(accessor), channel);
+    }
+
+    @Test
+    void removedMarketDepthTopicIsNotPubliclySubscribable() {
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        accessor.setDestination("/topic/depth/RELIANCE");
+
+        assertThrows(AccessDeniedException.class,
+                () -> interceptor.preSend(createMessage(accessor), channel));
     }
 
     private Message<byte[]> createMessage(StompHeaderAccessor accessor) {

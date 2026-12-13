@@ -8,7 +8,6 @@ import org.springframework.stereotype.Component;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,8 +24,10 @@ public class MarketDataProcessor {
     private static final int MAX_CANDLES_PER_SYMBOL = 200;
     private static final Map<String, Long> TIMEFRAMES = Map.of(
             "1m", 60L,
-            "5m", 300L,
-            "1D", 86_400L);
+            "1D", 86_400L,
+            "1W", 604_800L,
+            "1M", 2_592_000L,
+            "1Y", 31_536_000L);
 
     private final SimpMessagingTemplate messagingTemplate;
     private final OrderMatchingService orderMatchingService;
@@ -36,7 +37,6 @@ public class MarketDataProcessor {
     private final ConcurrentMap<String, Long> latestPriceTimes = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, ConcurrentMap<String, NavigableMap<Long, Candle>>> candleHistory =
             new ConcurrentHashMap<>();
-    private final Random random = new Random();
 
     public MarketDataProcessor(SimpMessagingTemplate messagingTemplate,
                                OrderMatchingService orderMatchingService) {
@@ -113,20 +113,20 @@ public class MarketDataProcessor {
         }
 
         Candle candle = activeCandles.get("1m");
-        Map<String, Object> tick = Map.of(
-                "symbol", normalizedSymbol,
-                "price", normalizedPrice,
-                "open", candle.open,
-                "high", candle.high,
-                "low", candle.low,
-                "close", candle.close,
-                "volume", candle.volume,
-                "tickVolume", tickVolume,
-                "barTime", candle.time,
-                "timestamp", timestamp.toString());
+        BigDecimal sessionOpen = previousCloses.getOrDefault(normalizedSymbol, normalizedPrice);
+        Map<String, Object> tick = Map.ofEntries(
+                Map.entry("symbol", normalizedSymbol),
+                Map.entry("price", normalizedPrice),
+                Map.entry("open", candle.open),
+                Map.entry("high", candle.high),
+                Map.entry("low", candle.low),
+                Map.entry("close", candle.close),
+                Map.entry("volume", candle.volume),
+                Map.entry("tickVolume", tickVolume),
+                Map.entry("barTime", candle.time),
+                Map.entry("timestamp", timestamp.toString()),
+                Map.entry("sessionOpen", sessionOpen));
         messagingTemplate.convertAndSend("/topic/ticks/" + normalizedSymbol, (Object) tick);
-        messagingTemplate.convertAndSend("/topic/depth/" + normalizedSymbol,
-                (Object) generateDepth(normalizedSymbol, normalizedPrice, timestamp));
         if (isIndex(normalizedSymbol)) {
             messagingTemplate.convertAndSend("/topic/indices", (Object) getIndexQuotes());
         }
@@ -239,44 +239,6 @@ public class MarketDataProcessor {
         }
     }
 
-    private Map<String, Object> generateDepth(String symbol, BigDecimal lastPrice, Instant timestamp) {
-        int priceScale = priceScaleFor(symbol);
-        BigDecimal minimumTick = BigDecimal.ONE.movePointLeft(priceScale);
-        BigDecimal step = lastPrice.multiply(new BigDecimal("0.00015"))
-                .max(minimumTick)
-                .setScale(priceScale, RoundingMode.HALF_UP);
-        List<Map<String, Object>> bids = new ArrayList<>(5);
-        List<Map<String, Object>> asks = new ArrayList<>(5);
-        long totalBuyQuantity = 0;
-        long totalSellQuantity = 0;
-
-        for (int level = 1; level <= 5; level++) {
-            long bidQuantity = random.nextInt(1151) + 50;
-            long askQuantity = random.nextInt(1151) + 50;
-            BigDecimal bidPrice = lastPrice.subtract(step.multiply(BigDecimal.valueOf(level)))
-                    .max(minimumTick).setScale(priceScale, RoundingMode.HALF_UP);
-            BigDecimal askPrice = lastPrice.add(step.multiply(BigDecimal.valueOf(level)))
-                    .setScale(priceScale, RoundingMode.HALF_UP);
-            bids.add(Map.of("price", bidPrice, "quantity", bidQuantity, "orders", random.nextInt(20) + 1));
-            asks.add(Map.of("price", askPrice, "quantity", askQuantity, "orders", random.nextInt(20) + 1));
-            totalBuyQuantity += bidQuantity;
-            totalSellQuantity += askQuantity;
-        }
-
-        long totalQuantity = totalBuyQuantity + totalSellQuantity;
-        int buyPercentage = (int) Math.round(totalBuyQuantity * 100.0 / totalQuantity);
-        Map<String, Object> depth = new LinkedHashMap<>();
-        depth.put("symbol", symbol);
-        depth.put("bids", bids);
-        depth.put("asks", asks);
-        depth.put("totalBuyQuantity", totalBuyQuantity);
-        depth.put("totalSellQuantity", totalSellQuantity);
-        depth.put("buyPercentage", buyPercentage);
-        depth.put("sellPercentage", 100 - buyPercentage);
-        depth.put("timestamp", timestamp.toString());
-        return depth;
-    }
-
     private String normalizeSymbol(String symbol) {
         return symbol.trim().toUpperCase(java.util.Locale.ROOT);
     }
@@ -305,7 +267,7 @@ public class MarketDataProcessor {
 
     private static boolean isIndianStock(String symbol) {
         return switch (symbol) {
-            case "ZETWERK", "SWIGGY", "SUZLON", "TATASTEEL", "RELIANCE", "INFY" -> true;
+            case "RELIANCE", "TCS", "HDFCBANK", "INFY", "TATAMOTORS", "SUZLON" -> true;
             default -> false;
         };
     }

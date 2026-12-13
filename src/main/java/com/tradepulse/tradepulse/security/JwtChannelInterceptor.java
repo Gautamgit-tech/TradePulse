@@ -46,7 +46,9 @@ public class JwtChannelInterceptor implements ChannelInterceptor {
 
     private void authenticateConnect(StompHeaderAccessor accessor) {
         String authorization = accessor.getFirstNativeHeader(HttpHeaders.AUTHORIZATION);
-        if (authorization == null) {
+        if (authorization == null || authorization.isBlank()) {
+            accessor.setUser(new UsernamePasswordAuthenticationToken(
+                    DemoIdentity.USER_ID, null, AuthorityUtils.createAuthorityList("ROLE_USER")));
             return;
         }
         if (!authorization.startsWith("Bearer ")) {
@@ -70,7 +72,7 @@ public class JwtChannelInterceptor implements ChannelInterceptor {
         if (destination == null) {
             throw new AccessDeniedException("STOMP subscription destination is required.");
         }
-        if (destination.startsWith("/topic/ticks/") || destination.startsWith("/topic/depth/")) {
+        if (destination.startsWith("/topic/ticks/")) {
             return;
         }
         if (destination.startsWith("/topic/orders/")) {

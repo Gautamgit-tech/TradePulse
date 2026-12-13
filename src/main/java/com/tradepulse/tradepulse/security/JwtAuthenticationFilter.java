@@ -28,6 +28,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                                     FilterChain filterChain) throws ServletException, IOException {
         String authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
         if (authorization == null || !authorization.startsWith("Bearer ")) {
+            setDemoAuthentication();
             filterChain.doFilter(request, response);
             return;
         }
@@ -35,24 +36,22 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String token = authorization.substring(7).trim();
         try {
             if (token.isEmpty() || !jwtService.isTokenValid(token)) {
-                writeUnauthorized(response);
-                return;
+                setDemoAuthentication();
+            } else {
+                String userId = jwtService.extractUserId(token);
+                var authentication = new UsernamePasswordAuthenticationToken(
+                        userId, null, AuthorityUtils.createAuthorityList("ROLE_USER"));
+                SecurityContextHolder.getContext().setAuthentication(authentication);
             }
-            String userId = jwtService.extractUserId(token);
-            var authentication = new UsernamePasswordAuthenticationToken(
-                    userId, null, AuthorityUtils.createAuthorityList("ROLE_USER"));
-            SecurityContextHolder.getContext().setAuthentication(authentication);
-            filterChain.doFilter(request, response);
         } catch (JwtException | IllegalArgumentException exception) {
-            SecurityContextHolder.clearContext();
-            writeUnauthorized(response);
+            setDemoAuthentication();
         }
+        filterChain.doFilter(request, response);
     }
 
-    private void writeUnauthorized(HttpServletResponse response) throws IOException {
+    private void setDemoAuthentication() {
         SecurityContextHolder.clearContext();
-        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-        response.setContentType("application/json");
-        response.getWriter().write("{\"error\":\"Invalid or expired bearer token.\"}");
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                DemoIdentity.USER_ID, null, AuthorityUtils.createAuthorityList("ROLE_USER")));
     }
 }

@@ -6,6 +6,7 @@ import com.tradepulse.tradepulse.dto.OrderCancellationResponse;
 import com.tradepulse.tradepulse.model.Holding;
 import com.tradepulse.tradepulse.model.Order;
 import com.tradepulse.tradepulse.model.Wallet;
+import com.tradepulse.tradepulse.security.DemoIdentity;
 import com.tradepulse.tradepulse.service.HoldingService;
 import com.tradepulse.tradepulse.service.TradingService;
 import jakarta.validation.Valid;
@@ -34,34 +35,35 @@ public class TradingController {
 
     @GetMapping("/wallet/{userId}")
     public Wallet getWallet(@PathVariable String userId, Principal principal) {
-        return tradingService.getOrCreateWallet(principal.getName());
+        return tradingService.getOrCreateWallet(DemoIdentity.fromPrincipal(principal));
     }
 
     @PostMapping("/orders")
     public OrderPlacementResponse placeOrder(@Valid @RequestBody PlaceOrderRequest request,
                                              Principal principal) {
-        request.setUserId(principal.getName());
+        String userId = DemoIdentity.fromPrincipal(principal);
+        request.setUserId(userId);
         Order order = tradingService.placeOrder(request);
         return new OrderPlacementResponse(
                 order,
-                tradingService.getOrCreateWallet(principal.getName()),
-                holdingService.getActiveHoldings(principal.getName()));
+                tradingService.getOrCreateWallet(userId),
+                holdingService.getActiveHoldings(userId));
     }
 
     @GetMapping("/orders/{userId}")
     public List<Order> getOrders(@PathVariable String userId, Principal principal) {
-        return tradingService.getRecentOrders(principal.getName());
+        return tradingService.getRecentOrders(DemoIdentity.fromPrincipal(principal));
     }
 
     @DeleteMapping("/orders/{orderId}")
     public OrderCancellationResponse cancelOrder(@PathVariable String orderId, Principal principal) {
-        String userId = principal.getName();
+        String userId = DemoIdentity.fromPrincipal(principal);
         Order order = tradingService.cancelOrder(orderId, userId);
         return new OrderCancellationResponse(order, tradingService.getOrCreateWallet(userId));
     }
 
     @GetMapping("/holdings/{userId}")
     public List<Holding> getHoldings(@PathVariable String userId, Principal principal) {
-        return holdingService.getActiveHoldings(principal.getName());
+        return holdingService.getActiveHoldings(DemoIdentity.fromPrincipal(principal));
     }
 }

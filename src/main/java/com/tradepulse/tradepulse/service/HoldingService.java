@@ -7,9 +7,12 @@ import com.tradepulse.tradepulse.model.OrderStatus;
 import com.tradepulse.tradepulse.model.ProductType;
 import com.tradepulse.tradepulse.repository.HoldingRepository;
 import com.tradepulse.tradepulse.repository.OrderRepository;
+import com.tradepulse.tradepulse.security.DemoIdentity;
 import org.bson.Document;
 import org.bson.types.Decimal128;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.DataAccessException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.aggregation.AggregationUpdate;
@@ -19,6 +22,8 @@ import org.springframework.data.mongodb.core.query.BasicQuery;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Service;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -31,28 +36,53 @@ import java.util.Map;
 @Service
 public class HoldingService {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(HoldingService.class);
+
     private final HoldingRepository holdingRepository;
     private final OrderRepository orderRepository;
     private final MongoTemplate mongoTemplate;
+    private final DemoAccountFallback demoAccountFallback;
+
+    @Autowired
+    public HoldingService(HoldingRepository holdingRepository,
+                          OrderRepository orderRepository,
+                          MongoTemplate mongoTemplate,
+                          DemoAccountFallback demoAccountFallback) {
+        this.holdingRepository = holdingRepository;
+        this.orderRepository = orderRepository;
+        this.mongoTemplate = mongoTemplate;
+        this.demoAccountFallback = demoAccountFallback;
+    }
 
     public HoldingService(HoldingRepository holdingRepository,
                           OrderRepository orderRepository,
                           MongoTemplate mongoTemplate) {
-        this.holdingRepository = holdingRepository;
-        this.orderRepository = orderRepository;
-        this.mongoTemplate = mongoTemplate;
+        this(holdingRepository, orderRepository, mongoTemplate, new DemoAccountFallback());
     }
 
     public List<Holding> getActiveHoldings(String userId) {
-        List<Holding> holdings = holdingRepository.findByUserIdAndQuantityGreaterThanOrderBySymbolAsc(
-                userId, BigDecimal.ZERO);
-        if (holdings.isEmpty()) {
-            reconcileFromFilledBuyOrders(userId);
-            return holdingRepository.findByUserIdAndQuantityGreaterThanOrderBySymbolAsc(
-                    userId, BigDecimal.ZERO);
+        if (demoAccountFallback.isActive(userId)) {
+            return demoAccountFallback.getHoldings(userId);
         }
 
-        return holdings;
+        try {
+            List<Holding> holdings = holdingRepository.findByUserIdAndQuantityGreaterThanOrderBySymbolAsc(
+                    userId, BigDecimal.ZERO);
+            if (holdings.isEmpty()) {
+                reconcileFromFilledBuyOrders(userId);
+                return holdingRepository.findByUserIdAndQuantityGreaterThanOrderBySymbolAsc(
+                        userId, BigDecimal.ZERO);
+            }
+            return holdings;
+        } catch (DataAccessException exception) {
+            if (!DemoIdentity.USER_ID.equals(userId)) {
+                throw exception;
+            }
+            if (demoAccountFallback.activate(userId)) {
+                LOGGER.warn("MongoDB is unavailable; returning empty in-memory demo holdings.", exception);
+            }
+            return demoAccountFallback.getHoldings(userId);
+        }
     }
 
     private void reconcileFromFilledBuyOrders(String userId) {

@@ -3,6 +3,7 @@ package com.tradepulse.tradepulse.service;
 import com.tradepulse.tradepulse.market.MarketDataProcessor;
 import com.tradepulse.tradepulse.model.Watchlist;
 import com.tradepulse.tradepulse.repository.WatchlistRepository;
+import com.tradepulse.tradepulse.security.DemoIdentity;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -26,10 +27,13 @@ public class WatchlistService {
     }
 
     public Watchlist getForUser(String userId) {
-        return watchlistRepository.findByUserId(userId).orElseGet(() -> createDefault(userId));
+        String normalizedUserId = DemoIdentity.normalizeUserId(userId);
+        return watchlistRepository.findByUserId(normalizedUserId)
+                .orElseGet(() -> createDefault(normalizedUserId));
     }
 
     public Watchlist updateForUser(String userId, List<String> requestedSymbols) {
+        userId = DemoIdentity.normalizeUserId(userId);
         if (requestedSymbols == null || requestedSymbols.size() > 50) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A watchlist can contain at most 50 symbols.");
         }

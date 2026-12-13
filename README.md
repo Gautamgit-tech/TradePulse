@@ -7,7 +7,7 @@
 ![Lightweight Charts](https://img.shields.io/badge/Charts-Lightweight%20Charts-2962FF)
 ![Docker Compose](https://img.shields.io/badge/Container-Docker%20Compose-2496ED?logo=docker&logoColor=white)
 
-TradePulse is a demo trading platform built around real-time market streams, guarded order execution, portfolio tracking, and an interactive browser trading terminal. It combines Spring MVC REST APIs, MongoDB persistence, stateless JWT authentication, a tick-driven matching engine, STOMP over SockJS, and Lightweight Charts.
+TradePulse is a demo paper-trading platform with a responsive market dashboard, seeded price history, simulated live ticks, order execution, and portfolio tracking. It combines Spring MVC REST APIs, MongoDB persistence, optional JWT accounts, a tick-driven matching engine, STOMP over SockJS, and Lightweight Charts. The browser opens directly into the shared `demo-user` account; login is not required.
 
 > **Version note:** The repository's `pom.xml` targets Java 22 and declares Spring Boot 4.1.2. The Docker images use Java 25 for both the build and runtime. The new backend code was also validated with `-Djava.version=21`; the existing Maven and Docker targets were left unchanged.
 
@@ -16,9 +16,7 @@ TradePulse is a demo trading platform built around real-time market streams, gua
 ```mermaid
 flowchart LR
     SIM["MarketDataSimulator (1s)"] -->|ticks & OHLCV| TICKS["STOMP: /topic/ticks/{symbol}"]
-    SIM -->|top-5 depth| DEPTH["STOMP: /topic/depth/{symbol}"]
     TICKS --> UI["Trading Terminal (Lightweight Charts)"]
-    DEPTH --> UI
     UI -->|place / cancel| API["TradingController (REST API)"]
     API --> TRADING["TradingService"]
     TRADING -->|balance lock/unlock| WALLET[("MongoDB: Wallets")]
@@ -35,9 +33,9 @@ flowchart LR
 
 ### Core engineering highlights
 
-- **Multi-instrument market simulation:** Six US equities, six Indian equities, NIFTY/SENSEX/BANKNIFTY, and three crypto pairs use geometric Brownian motion ticks every second when no fresh Finnhub tick is available.
-- **Seeded OHLCV history:** Each supported instrument starts with a 200-candle in-memory history for `1m`, `5m`, and `1D` chart intervals. Live ticks update all active bars.
-- **Real-time market feed:** Symbol ticks, simulated depth, and index snapshots are broadcast over STOMP. Incoming ticks also drive limit-order matching.
+- **Multi-instrument market simulation:** RELIANCE, TCS, HDFCBANK, INFY, TATAMOTORS, SUZLON, NIFTY, SENSEX, BANKNIFTY, BTC/USDT, and ETH/USDT receive simulated ticks every second when no fresh Finnhub tick is available.
+- **Seeded OHLCV history:** Each supported instrument starts with 200 in-memory candles for `1m`, `1D`, `1W`, `1M`, and `1Y`. Live ticks update active bars.
+- **Real-time market feed:** Symbol ticks and index snapshots are broadcast over STOMP. Incoming ticks also drive limit-order matching.
 - **Atomic cash and share reservation:** MongoDB conditional updates guard available cash and unreserved share quantities, preventing competing requests from spending or reserving the same balance.
 - **Product-separated positions:** DELIVERY and INTRADAY holdings are stored separately. Startup migrates legacy holdings to DELIVERY and replaces the old user/symbol-only uniqueness index.
 - **Tick-driven limit matching:** Pending limit orders are checked against the matching symbol's incoming market price. MARKET orders are submitted to immediate execution and settlement.
@@ -45,12 +43,11 @@ flowchart LR
 - **Auditable money movement:** Wallet locks, cancellation unlocks, and equity sale credits are recorded as ledger entries.
 - **Multi-user authentication:** Email/password accounts use BCrypt and 24-hour HMAC-SHA256 JWTs; independent guest sessions receive their own paper wallets. Holdings, orders, and saved watchlists are scoped to the authenticated principal.
 - **Protective exits:** BUY orders can attach stop-loss and target prices. Tick-triggered exits reserve shares, cancel conflicting open sell orders, settle through the existing execution engine, and publish user-private alerts.
-- **Portfolio analytics:** The authenticated analytics summary includes return, realized/unrealized P&L, executed trade count, win rate, and allocation. The leaderboard combines registered traders with explicitly labeled demo entries.
-- **Live trading UI:** Symbol-aware STOMP subscriptions feed per-user watchlists, charts, depth ladders, order status, and protective alerts. The chart offers SMA (20) and EMA (50) overlays and chart-ready 1m/5m/1D history.
+- **Responsive trading UI:** A white Groww-style dashboard presents market cards, watchlists, a candlestick/area chart, and an order panel. Mobile layouts stack cleanly without a separate navigation clutter.
 
 ## API reference
 
-The application listens on port `8081`. Trading and account endpoints require `Authorization: Bearer <token>`. Any user ID in a legacy path or order body is ignored in favor of the identity in the validated JWT.
+The application listens on port `8081`. REST and WebSocket routes are available without a token and use the shared `demo-user` portfolio. Optional registered accounts can use `Authorization: Bearer <token>` for isolated portfolios. Any user ID in a legacy path or order body is ignored in favor of the JWT identity when a token is provided.
 
 | Method | Path | Payload / parameters | Description |
 |---|---|---|---|
@@ -60,28 +57,26 @@ The application listens on port `8081`. Trading and account endpoints require `A
 | `POST` | `/api/v1/auth/register` | `{ "fullName", "email", "password" }` | Versioned registration route; returns a JWT and isolated INR wallet profile. |
 | `POST` | `/api/v1/auth/login` | `{ "email", "password" }` | Versioned login route; returns a JWT and profile. |
 | `POST` | `/api/v1/auth/guest` | — | Creates an independent guest account, JWT, and ₹1,00,000 demo wallet without credentials. |
-| `GET` | `/api/auth/me` | Bearer token | Returns the authenticated profile and current available cash. |
+| `GET` | `/api/auth/me` | Optional bearer token | Returns the authenticated profile, or the default demo profile without a token. |
 | `POST` | `/api/orders` | JSON below | Places a BUY or SELL LIMIT/MARKET order. Returns `order`, updated `wallet`, and `holdings`. |
 | `GET` | `/api/orders/{userId}` | Path: `userId` (ignored; identity comes from the JWT) | Returns up to 100 recent orders for the authenticated user, newest first. |
 | `DELETE` | `/api/orders/{orderId}` | Path: `orderId` | Cancels the authenticated user's PENDING order and returns the cancelled `order` and updated `wallet`. |
 | `GET` | `/api/holdings/{userId}` | Path: `userId` (ignored; identity comes from the JWT) | Returns the authenticated user's active holdings. |
 | `GET` | `/api/v1/market/quotes` | — | Returns latest price, previous close, 1D change, exchange, name, and tradability metadata. |
-| `GET` | `/api/v1/market/candles/{symbol}?timeframe=1m` | `timeframe`: `1m`, `5m`, or `1D` | Returns up to 200 chart-ready OHLCV candles (`time`, `open`, `high`, `low`, `close`, `volume`). |
+| `GET` | `/api/v1/market/candles/{symbol}?timeframe=1D` | `timeframe`: `1m`, `1D`, `1W`, `1M`, or `1Y` | Returns up to 200 chart-ready OHLCV candles (`time`, `open`, `high`, `low`, `close`, `volume`). |
 | `POST` | `/api/v1/orders` | JSON below | Places a MARKET or LIMIT order; MARKET orders use the latest server-side price. |
 | `GET` | `/api/v1/orders` | — | Returns up to 100 recent orders with versioned `OPEN`/`EXECUTED` statuses. |
 | `GET` | `/api/v1/portfolio` | — | Returns cash balance, invested/current value, returns, delivery holdings, and intraday positions. |
 | `POST` | `/api/v1/account/add-funds` | `{ "amount": 2500.00 }` | Adds virtual funds to the authenticated paper-trading wallet. |
 | `POST` | `/api/v1/account/reset` | — | Cancels open orders and resets available paper cash to ₹1,00,000 when no funds remain reserved. |
-| `GET` | `/api/v1/watchlist` | Bearer token | Returns the authenticated user's saved symbols (first access initializes the supported market catalog). |
-| `PUT` | `/api/v1/watchlist` | `{ "symbols": ["INFY", "AAPL"] }` | Replaces the authenticated user's watchlist with supported symbols. |
-| `GET` | `/api/v1/analytics/summary` | Bearer token | Returns personal return, realized/unrealized P&L, win rate, trade count, and allocation. |
-| `GET` | `/api/v1/analytics/leaderboard` | Bearer token | Returns ranked registered traders and seeded demo profiles using non-identifying trader labels. |
+| `GET` | `/api/v1/watchlist` | Optional bearer token | Returns the active account's saved symbols (first access initializes the supported market catalog). |
+| `PUT` | `/api/v1/watchlist` | `{ "symbols": ["INFY", "RELIANCE"] }` | Replaces the active account's watchlist with supported symbols. |
 
 Example order request:
 
 ```json
 {
-  "symbol": "AAPL",
+  "symbol": "RELIANCE",
   "side": "BUY",
   "orderType": "LIMIT",
   "price": 2475.00,
@@ -96,12 +91,11 @@ Example order request:
 
 ## STOMP topic schema
 
-Connect through the SockJS endpoint `/ws-market`. Send `Authorization: Bearer <token>` as a STOMP CONNECT header to subscribe to the authenticated user's private orders and alerts topics. Tick and depth subscriptions are public.
+Connect through the SockJS endpoint `/ws-market`. A STOMP CONNECT authorization header is optional; without one, private notifications use the shared `demo-user` identity.
 
 | Topic | Message shape | Description |
 |---|---|---|
 | `/topic/ticks/{symbol}` | `{ "symbol", "price", "open", "high", "low", "close", "volume", "tickVolume", "barTime", "timestamp" }` | Live price and active 1m OHLCV candle for a watchlist symbol. |
-| `/topic/depth/{symbol}` | `{ "symbol", "bids", "asks", "totalBuyQuantity", "totalSellQuantity", "buyPercentage", "sellPercentage", "timestamp" }` | Simulated five-level bid and ask snapshot, with quantities, order counts, and ratio. |
 | `/topic/indices` | Array of quote metadata objects | Current simulated NIFTY, SENSEX, and BANKNIFTY quotes. |
 | `/topic/orders/{userId}` | Order object | User-specific order status notifications, including fills, rejections, and cancellations. |
 | `/topic/alerts/{userId}` | `{ "type", "symbol", "price", "orderId", "timestamp" }` | Private `STOP_LOSS` or `TARGET` notification after an automatic market exit. |
@@ -145,11 +139,11 @@ The browser UI is served by Spring Boot at [http://localhost:8081/](http://local
 
 ## Mobile and PWA
 
-The static trading UI includes a web app manifest, a responsive mobile navigation layout, and a service worker that caches the application shell only. Authenticated API responses and market WebSocket traffic are never cached. Installable PWA deployments must use HTTPS (localhost is allowed for development).
+The static trading UI includes a web app manifest, a responsive mobile layout, and a service worker that caches the application shell only. API responses and market WebSocket traffic are never cached. Installable PWA deployments must use HTTPS (localhost is allowed for development).
 
 The manifest and mobile metadata are a PWA foundation, not a packaged Android application. A Play Store Trusted Web Activity additionally requires a hosted `/.well-known/assetlinks.json` matching the production origin and the signed Android package certificate. Capacitor/TWA packaging, signing keys, and the production domain are deployment-specific and are not included in this repository.
 
-Market prices and seeded historical candles are simulated when no fresh Finnhub tick is available; they are paper-trading data, not exchange prices. The versioned candle endpoint supports `1m`, `5m`, and `1D`. Virtual funds and account resets affect the authenticated demo wallet only.
+Market prices and seeded historical candles are simulated when no fresh Finnhub tick is available; they are paper-trading data, not exchange prices. The shared demo portfolio is intended for frictionless local testing; register or log in to keep accounts isolated. The versioned candle endpoint supports `1m`, `1D`, `1W`, `1M`, and `1Y`.
 
 ## Docker deployment
 

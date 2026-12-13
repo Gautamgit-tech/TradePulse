@@ -4,6 +4,7 @@ import com.tradepulse.tradepulse.dto.AuthResponse;
 import com.tradepulse.tradepulse.dto.LoginRequest;
 import com.tradepulse.tradepulse.dto.RegisterRequest;
 import com.tradepulse.tradepulse.dto.UserProfileResponse;
+import com.tradepulse.tradepulse.security.DemoIdentity;
 import com.tradepulse.tradepulse.service.AuthService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -41,6 +42,6 @@ public class AuthController {
 
     @GetMapping("/me")
     public UserProfileResponse me(Principal principal) {
-        return authService.getProfile(principal.getName());
+        return authService.getProfile(DemoIdentity.fromPrincipal(principal));
     }
 }

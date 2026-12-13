@@ -6,6 +6,7 @@ import com.tradepulse.tradepulse.dto.PlaceOrderRequest;
 import com.tradepulse.tradepulse.dto.PortfolioResponse;
 import com.tradepulse.tradepulse.market.MarketDataProcessor;
 import com.tradepulse.tradepulse.model.Wallet;
+import com.tradepulse.tradepulse.security.DemoIdentity;
 import com.tradepulse.tradepulse.service.PortfolioService;
 import com.tradepulse.tradepulse.service.TradingService;
 import jakarta.validation.Valid;
@@ -55,29 +56,29 @@ public class VersionedTradingController {
     @PostMapping("/orders")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiOrderResponse placeOrder(@Valid @RequestBody PlaceOrderRequest request, Principal principal) {
-        request.setUserId(principal.getName());
+        request.setUserId(DemoIdentity.fromPrincipal(principal));
         return ApiOrderResponse.from(tradingService.placeOrder(request));
     }
 
     @GetMapping("/orders")
     public List<ApiOrderResponse> getOrders(Principal principal) {
-        return tradingService.getRecentOrders(principal.getName()).stream()
+        return tradingService.getRecentOrders(DemoIdentity.fromPrincipal(principal)).stream()
                 .map(ApiOrderResponse::from)
                 .toList();
     }
 
     @GetMapping("/portfolio")
     public PortfolioResponse getPortfolio(Principal principal) {
-        return portfolioService.getPortfolio(principal.getName());
+        return portfolioService.getPortfolio(DemoIdentity.fromPrincipal(principal));
     }
 
-    @PostMapping("/account/add-funds")
+    @PostMapping({"/account/add-funds", "/portfolio/funds"})
     public Wallet addFunds(@Valid @RequestBody AddFundsRequest request, Principal principal) {
-        return tradingService.addVirtualFunds(principal.getName(), request.amount());
+        return tradingService.addVirtualFunds(DemoIdentity.fromPrincipal(principal), request.amount());
     }
 
     @PostMapping("/account/reset")
     public Wallet resetAccount(Principal principal) {
-        return tradingService.resetPaperTradingAccount(principal.getName());
+        return tradingService.resetPaperTradingAccount(DemoIdentity.fromPrincipal(principal));
     }
 }

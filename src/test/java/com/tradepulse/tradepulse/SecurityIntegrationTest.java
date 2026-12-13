@@ -33,29 +33,48 @@ class SecurityIntegrationTest {
     }
 
     @Test
-    void protectedTradingApisRequireBearerAuthentication() throws Exception {
-        mockMvc.perform(get("/api/wallet/any-user")).andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/api/orders/any-user")).andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/api/holdings/any-user")).andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/api/auth/me")).andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/api/v1/market/quotes")).andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/api/v1/portfolio")).andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/api/v1/watchlist")).andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/api/v1/analytics/summary")).andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/api/v1/analytics/leaderboard")).andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/api/future-endpoint")).andExpect(status().isUnauthorized());
+    void unauthenticatedRequestsUseTheDemoAccount() throws Exception {
+        mockMvc.perform(get("/api/wallet/ignored-user"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.userId").value("demo-user"));
+        mockMvc.perform(get("/api/orders/ignored-user")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/holdings/ignored-user")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/auth/me"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value("demo-user"));
+        mockMvc.perform(get("/api/v1/portfolio"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.availableBalance").exists());
+        mockMvc.perform(get("/api/portfolio"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.availableBalance").exists());
+        mockMvc.perform(get("/api/v1/watchlist")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/analytics/summary")).andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/analytics/leaderboard")).andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/future-endpoint")).andExpect(status().isNotFound());
     }
 
     @Test
-    void protectedTradingApisRejectMalformedBearerTokens() throws Exception {
+    void publicTradingApisFallBackToDemoForMalformedBearerTokens() throws Exception {
         mockMvc.perform(get("/api/wallet/any-user")
                         .header("Authorization", "Bearer invalid-token"))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.userId").value("demo-user"));
+        mockMvc.perform(get("/api/v1/market/candles/RELIANCE")
+                        .header("Authorization", "Bearer invalid-token"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(200));
+        mockMvc.perform(get("/api/v1/portfolio")
+                        .header("Authorization", "Bearer invalid-token"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.availableBalance").exists());
     }
 
     @Test
     void tradingTerminalRemainsPublic() throws Exception {
         mockMvc.perform(get("/")).andExpect(status().isOk());
+        mockMvc.perform(get("/ws-market/info")).andExpect(status().isOk());
+        mockMvc.perform(get("/ws/info")).andExpect(status().isOk());
     }
 
     @Test
@@ -72,14 +91,30 @@ class SecurityIntegrationTest {
                         .param("symbol", "BINANCE:BTCUSDT")
                         .param("interval", "1m"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$").isArray());
+                .andExpect(jsonPath("$.length()").value(200));
+        mockMvc.perform(get("/api/candles/RELIANCE")
+                        .param("timeframe", "1D"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(200));
     }
 
     @Test
-    void expandedMarketSymbolCatalogIsPublic() throws Exception {
+    void versionedMarketQuotesAndSeededCandlesArePublic() throws Exception {
+        mockMvc.perform(get("/api/v1/market/quotes"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(11));
+        mockMvc.perform(get("/api/v1/market/candles/RELIANCE")
+                        .param("timeframe", "1D"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(200));
+    }
+
+    @Test
+    void marketSymbolCatalogMatchesTheSupportedInstruments() throws Exception {
         mockMvc.perform(get("/api/market/symbols"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(18))
-                .andExpect(jsonPath("$[6].symbol").value("ZETWERK"));
+                .andExpect(jsonPath("$.length()").value(11))
+                .andExpect(jsonPath("$[0].symbol").value("RELIANCE"))
+                .andExpect(jsonPath("$[10].symbol").value("BINANCE:ETHUSDT"));
     }
 }

@@ -7,6 +7,7 @@ import com.tradepulse.tradepulse.market.MarketDataProcessor.MarketQuote;
 import com.tradepulse.tradepulse.model.Holding;
 import com.tradepulse.tradepulse.model.ProductType;
 import com.tradepulse.tradepulse.model.Wallet;
+import com.tradepulse.tradepulse.security.DemoIdentity;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -34,6 +35,7 @@ public class PortfolioService {
     }
 
     public PortfolioResponse getPortfolio(String userId) {
+        userId = DemoIdentity.normalizeUserId(userId);
         Wallet wallet = tradingService.getOrCreateWallet(userId);
         Map<String, MarketQuote> quotes = marketDataProcessor.getMarketQuotes().stream()
                 .collect(Collectors.toMap(MarketQuote::symbol, Function.identity()));
